@@ -127,7 +127,7 @@ class ImageMetadata(BaseModel):
 
 
 class ImageExtractionStats(BaseModel):
-    """Statistics from the image extraction node."""
+    """Statistics from the parse_media_content node."""
 
     enabled: bool = False
     total_images_found: int = 0
@@ -135,6 +135,7 @@ class ImageExtractionStats(BaseModel):
     images_described: int = 0
     download_failures: int = 0
     vision_failures: int = 0
+    images_inlined: int = 0
 
 
 class LlmResponseInitialExtraction(BaseModel):

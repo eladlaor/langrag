@@ -1,12 +1,17 @@
 """
 LangRAG newsletter-generation pipeline — diagram generator.
 
-Two nodes differ from the pipeline as currently implemented in src/graphs/:
+The media path shown here now matches src/graphs/single_chat_analyzer/:
   1. "Parse Media Content" sits one node before Preprocess: the vision LLM
      transcribes each media-message and writes the parsed text back INTO the
      message stream, so it participates in ranking like any other text.
   2. There is no post-rank "Associate Images" join — with media content inlined
      at ingestion, it flows through Separate/Rank naturally and needs no join.
+
+Still ahead of the code: "SLM Labeling" is drawn before Preprocess, whereas
+slm_enrichment currently runs between Separate and Rank. Moving it earlier needs
+a re-join by message id, because discussion separation reconstructs message dicts
+from the LLM response and drops per-message label fields. Tracked as follow-up.
 
 Renders the 1920x1080 pipeline diagram used in the project README. The animated
 counterpart (pipeline_overview.gif) is built from the Motion Canvas project in

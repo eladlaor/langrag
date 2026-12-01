@@ -1,11 +1,14 @@
 """
-Image Extraction Pipeline Node
+Parse Media Content Pipeline Node
 
-Extracts, downloads, and optionally describes images from WhatsApp messages.
+Extracts, downloads, and describes media (currently images) from WhatsApp messages,
+then writes each description back INTO the raw message stream as ordinary text so it
+participates in preprocessing, discussion separation, and ranking like any other message.
+
 Fail-soft: any failure logs and returns empty stats without breaking the pipeline.
 
 Node position in graph:
-    ... → extract_messages → extract_images → preprocess_messages → ...
+    ... → extract_messages → parse_media_content → preprocess_messages → ...
 
 Configuration:
 - VISION_ENABLED: Master toggle (default: false)
@@ -21,10 +24,11 @@ import aiofiles
 
 from langchain_core.runnables import RunnableConfig
 
-from api.sse import STAGE_EXTRACT_IMAGES, with_logging, with_progress
+from api.sse import STAGE_PARSE_MEDIA_CONTENT, with_logging, with_progress
 from config import get_settings, Settings
 from constants import (
     DIR_NAME_PERCHAT_IMAGES,
+    MatrixMessageType,
     NodeNames,
     VisionDescribeScope,
     WORKFLOW_NAME_NEWSLETTER_GENERATION,
@@ -35,6 +39,7 @@ from core.ingestion.extractors.image_extractor import extract_image_metadata_fro
 from core.ingestion.extractors.image_downloader import download_images
 from core.storage.media_storage import LocalMediaStorage
 from custom_types.common import ImageExtractionStats, ImageMetadata
+from custom_types.field_keys import DecryptionResultKeys
 from graphs.single_chat_analyzer.state import SingleChatState
 from graphs.state_keys import SingleChatStateKeys as Keys
 from observability.metrics import with_metrics
@@ -42,17 +47,57 @@ from observability.metrics import with_metrics
 logger = logging.getLogger(__name__)
 
 
-@with_logging
-@with_progress(STAGE_EXTRACT_IMAGES, start_message="Extracting images from messages...")
-@with_metrics(node_name=NodeNames.SingleChatAnalyzer.EXTRACT_IMAGES, workflow_name=WORKFLOW_NAME_NEWSLETTER_GENERATION)
-async def extract_images_node(state: SingleChatState, config: RunnableConfig | None = None) -> dict[str, Any]:
+def _inline_descriptions_into_raw_messages(raw_messages: list, described_images: list[ImageMetadata]) -> int:
     """
-    Extract images from raw messages, download them, and optionally describe via vision LLM.
+    Overwrite each described image message's content body with its vision description.
+
+    The WhatsApp preprocessor already keeps m.image messages and maps content.body ->
+    Message.content, so replacing the body (normally just a filename) with the vision
+    description makes the image indistinguishable from a text message downstream. This
+    is what lets media participate in separation and ranking.
+
+    Args:
+        raw_messages: Raw Matrix message dicts, mutated in place.
+        described_images: Image metadata carrying descriptions, keyed by message_id (event_id).
+
+    Returns:
+        Number of raw messages whose body was replaced with a description.
+    """
+    descriptions_by_event_id = {img.message_id: img.description for img in described_images if img.message_id and img.description}
+    if not descriptions_by_event_id:
+        return 0
+
+    inlined_count = 0
+    for message in raw_messages:
+        if not isinstance(message, dict):
+            continue
+        content = message.get(DecryptionResultKeys.CONTENT)
+        if not isinstance(content, dict) or content.get(DecryptionResultKeys.MSGTYPE) != MatrixMessageType.IMAGE:
+            continue
+        description = descriptions_by_event_id.get(message.get(DecryptionResultKeys.EVENT_ID))
+        if not description:
+            continue
+        content[DecryptionResultKeys.BODY] = description
+        inlined_count += 1
+
+    return inlined_count
+
+
+@with_logging
+@with_progress(STAGE_PARSE_MEDIA_CONTENT, start_message="Parsing media content from messages...")
+@with_metrics(node_name=NodeNames.SingleChatAnalyzer.PARSE_MEDIA_CONTENT, workflow_name=WORKFLOW_NAME_NEWSLETTER_GENERATION)
+async def parse_media_content(state: SingleChatState, config: RunnableConfig | None = None) -> dict[str, Any]:
+    """
+    Extract media from raw messages, download, describe via vision LLM, and inline as text.
 
     Behavior:
     - If VISION_ENABLED=false or enable_image_extraction=false: Skip, return empty stats
     - If extraction/download fails: Log and continue (fail-soft)
-    - On success: Save image manifest, store metadata in MongoDB
+    - On success: Save image manifest, store metadata in MongoDB, and rewrite the raw
+      extracted stream so each described image carries its description as message text
+
+    The manifest is still written because the structured image_descriptions block
+    (rendered in both per-chat and consolidated newsletters) is built from it.
 
     Args:
         state: Current workflow state with extracted_file_path
@@ -72,7 +117,7 @@ async def extract_images_node(state: SingleChatState, config: RunnableConfig | N
 
     extracted_file_path = state.get(Keys.EXTRACTED_FILE_PATH)
     if not extracted_file_path or not os.path.exists(extracted_file_path):
-        logger.warning("No extracted_file_path in state or file not found, skipping image extraction")
+        logger.warning("No extracted_file_path in state or file not found, skipping media parsing")
         return {
             Keys.IMAGE_EXTRACTION_STATS: ImageExtractionStats(enabled=True).model_dump(),
         }
@@ -152,13 +197,30 @@ async def extract_images_node(state: SingleChatState, config: RunnableConfig | N
         # 7. Persist to persistent storage and MongoDB (updates storage_path to relative)
         await _persist_to_storage_and_db(downloaded_images, data_source_name, chat_name, mongodb_run_id, settings)
 
-        # 8. Save image manifest
+        # 8. Save image manifest (source for the structured image_descriptions block)
         manifest_path = os.path.join(images_dir, OUTPUT_FILENAME_IMAGE_MANIFEST)
         manifest_data = [img.model_dump() for img in downloaded_images]
         async with aiofiles.open(manifest_path, "w", encoding="utf-8") as f:
             await f.write(json.dumps(manifest_data, ensure_ascii=False, indent=2))
 
-        logger.info(f"Image extraction complete for chat_name={chat_name}: found={stats.total_images_found}, downloaded={stats.images_downloaded}, described={stats.images_described}")
+        # 9. Inline descriptions back into the raw message stream so media participates
+        #    in preprocessing, separation, and ranking as ordinary text.
+        #    Fail-soft: a rewrite failure leaves the stream untouched (degrades to
+        #    "no media inlined", matching vision-disabled behavior).
+        try:
+            inlined_count = _inline_descriptions_into_raw_messages(raw_messages, downloaded_images)
+            if inlined_count:
+                async with aiofiles.open(extracted_file_path, "w", encoding="utf-8") as f:
+                    await f.write(json.dumps(raw_messages, ensure_ascii=False, indent=2))
+                stats.images_inlined = inlined_count
+        except Exception as e:
+            logger.error(
+                f"Failed to inline media descriptions for chat_name={chat_name}: {e}",
+                exc_info=True,
+                extra={"error": str(e), "chat_name": chat_name},
+            )
+
+        logger.info(f"Media parsing complete for chat_name={chat_name}: found={stats.total_images_found}, downloaded={stats.images_downloaded}, described={stats.images_described}, inlined={stats.images_inlined}")
 
         return {
             Keys.IMAGE_EXTRACTION_STATS: stats.model_dump(),
@@ -168,7 +230,7 @@ async def extract_images_node(state: SingleChatState, config: RunnableConfig | N
 
     except Exception as e:
         logger.error(
-            f"Image extraction failed for chat_name={chat_name}: {e}",
+            f"Media parsing failed for chat_name={chat_name}: {e}",
             exc_info=True,
         )
         # Fail-soft: don't break pipeline

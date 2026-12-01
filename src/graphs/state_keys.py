@@ -102,12 +102,11 @@ class SingleChatStateKeys:
     # === Worker Store Path (for parallel workers) ===
     WORKER_STORE_PATH = "worker_store_path"
 
-    # === Image Extraction ===
+    # === Media Parsing ===
     ENABLE_IMAGE_EXTRACTION = "enable_image_extraction"
     IMAGE_MANIFEST_PATH = "image_manifest_path"
     IMAGES_DIR = "images_dir"
     IMAGE_EXTRACTION_STATS = "image_extraction_stats"
-    IMAGE_DISCUSSION_MAP = "image_discussion_map"
 
     # === Processing Metadata ===
     MESSAGE_COUNT = "message_count"

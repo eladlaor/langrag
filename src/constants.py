@@ -1010,13 +1010,12 @@ class NodeNames:
     class SingleChatAnalyzer(StrEnum):
         SETUP_DIRECTORIES = "setup_directories"
         EXTRACT_MESSAGES = "extract_messages"
-        EXTRACT_IMAGES = "extract_images"
+        PARSE_MEDIA_CONTENT = "parse_media_content"
         PREPROCESS_MESSAGES = "preprocess_messages"
         TRANSLATE_MESSAGES = "translate_messages"
         SEPARATE_DISCUSSIONS = "separate_discussions"
         SLM_ENRICHMENT = "slm_enrichment"
         RANK_DISCUSSIONS = "rank_discussions"
-        ASSOCIATE_IMAGES = "associate_images"
         GENERATE_CONTENT = "generate_content"
         ENRICH_WITH_LINKS = "enrich_with_links"
         TRANSLATE_FINAL_SUMMARY = "translate_final_summary"
@@ -1332,7 +1331,7 @@ class PipelineStage(StrEnum):
     """Pipeline stages for newsletter generation."""
 
     EXTRACT_MESSAGES = "extract_messages"
-    EXTRACT_IMAGES = "extract_images"
+    PARSE_MEDIA_CONTENT = "parse_media_content"
     PREPROCESS_MESSAGES = "preprocess_messages"
     TRANSLATE_MESSAGES = "translate_messages"
     SEPARATE_DISCUSSIONS = "separate_discussions"

@@ -29,7 +29,7 @@ from custom_types.newsletter_formats.langtalks.renderer import LangTalksRenderer
 
 
 # ============================================================================
-# FIXTURE HELPERS (mirroring tests/unit/test_associate_images.py shapes)
+# FIXTURE HELPERS (mirroring tests/unit/test_media_associations.py shapes)
 # ============================================================================
 
 

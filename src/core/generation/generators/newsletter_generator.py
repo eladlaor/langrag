@@ -28,6 +28,7 @@ from constants import (
 from utils.llm import get_llm_caller
 from custom_types.common import LlmResponseTranslateSummary
 from custom_types.field_keys import NewsletterStructureKeys, ContentResultKeys, RankingResultKeys, DiscussionKeys, LlmInputKeys
+from core.generation.generators.media_associations import attach_image_descriptions
 from custom_types.translated_newsletter_schemas import get_translated_newsletter_schema
 from config import get_settings
 from db.repositories.newsletters import NewslettersRepository
@@ -172,15 +173,15 @@ class NewsletterContentGenerator(ContentGeneratorInterface):
             # Extract non-featured discussions for worth_mentioning fallback
             non_featured_discussions = kwargs.get("non_featured_discussions", [])
 
-            # Format builds the complete message list (owns prompt assembly)
-            image_discussion_map = kwargs.get(LlmInputKeys.IMAGE_DISCUSSION_MAP)
+            # Format builds the complete message list (owns prompt assembly).
+            # Media descriptions are already inlined into the discussion messages by the
+            # parse_media_content node, so no separate image prompt context is needed.
             messages = self._format.build_messages(
                 discussions=featured_discussions,
                 brief_mention_items=brief_mention_items,
                 non_featured_discussions=non_featured_discussions,
                 group_name=kwargs.get(DiscussionKeys.GROUP_NAME, self._format.format_display_name),
                 desired_language=desired_language,
-                image_discussion_map=image_discussion_map,
             )
 
             response_schema = self._format.get_response_schema()
@@ -193,6 +194,10 @@ class NewsletterContentGenerator(ContentGeneratorInterface):
                 purpose=f"newsletter_generation:{self._format.format_name}",
                 model=kwargs.get("model"),
             )
+
+            # Attach the structured image_descriptions block before rendering, so the
+            # per-chat newsletter carries the same visual block as the consolidated one.
+            attach_image_descriptions(response, kwargs.get(LlmInputKeys.IMAGE_DISCUSSION_MAP), featured_discussions)
 
             # Save outputs with MongoDB metadata
             return await self._save_outputs(

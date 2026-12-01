@@ -109,8 +109,7 @@ class SingleChatState(TypedDict):
     enable_image_extraction: bool | None  # Whether to extract images from messages
     image_manifest_path: str | None  # Path to image manifest JSON
     images_dir: str | None  # Directory for image storage within output
-    image_extraction_stats: dict | None  # Image extraction statistics
-    image_discussion_map: dict | None  # Maps discussion_id -> list of image description dicts
+    image_extraction_stats: dict | None  # Media parsing statistics
 
     # === Processing Metadata ===
     message_count: int | None  # Number of messages processed
@@ -242,7 +241,6 @@ def create_single_chat_state(*, chat_name: str, data_source_name: str, start_dat
         "image_manifest_path": None,
         "images_dir": None,
         "image_extraction_stats": None,
-        "image_discussion_map": None,
         # === Processing Metadata ===
         "message_count": None,
         "discussion_count": None,

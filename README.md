@@ -203,7 +203,7 @@ The diagram below covers the **newsletter generation** flow only — message ext
 
 | Feature | How | Impact |
 |---------|-----|--------|
-| Image Understanding | Vision model describes shared images, context injected into generation | Newsletters reflect visual content, not just text |
+| Image Understanding | Vision model describes shared images before ranking, inlined into the message stream | Image-heavy discussions can be selected on their visual content; newsletters show an image block |
 | Reply Correlation | Matrix `m.relates_to` metadata preserved through Beeper extraction | Precise discussion separation - no timestamp guessing |
 | MMR Diversity Ranking | Multi-factor scoring + Maximal Marginal Relevance, with a tunable quality/diversity weight (`mmr_lambda`) per request, per user, and via server default | Quality-diversity balance, controllable per run |
 | Human-in-the-Loop | Two-phase pipeline with Web UI discussion selector | Editorial control over final newsletter content |

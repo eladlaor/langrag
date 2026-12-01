@@ -6,7 +6,7 @@ Processing individual chats through extraction, preprocessing, translation,
 discussion separation, ranking, content generation, link enrichment, and final translation stages.
 
 Workflow: Periodic Newsletter (Multi-day date range)
-Pipeline: extract → extract_images → preprocess → translate → separate → slm_enrichment → rank → associate_images → generate → enrich_links → translate_final
+Pipeline: extract → parse_media_content → preprocess → translate → separate → slm_enrichment → rank → generate → enrich_links → translate_final
 
 Architecture:
 - Linear flow (no conditional routing)
@@ -32,8 +32,8 @@ from db.run_tracker import get_tracker
 
 from config import get_settings
 from graphs.single_chat_analyzer.state import SingleChatState
-from graphs.single_chat_analyzer.image_extraction import extract_images_node
-from graphs.single_chat_analyzer.associate_images import associate_images_node
+from graphs.single_chat_analyzer.parse_media_content import parse_media_content
+from core.generation.generators.media_associations import build_image_discussion_map
 from graphs.single_chat_analyzer.slm_enrichment import slm_enrichment_node
 from graphs.state_keys import SingleChatStateKeys as Keys
 from graphs.subgraphs.state import (
@@ -700,8 +700,17 @@ async def generate_content(state: SingleChatState, config: RunnableConfig | None
         date_str = start_date if start_date == end_date else f"{start_date} to {end_date}"
         featured_ids_for_generator = [d.get(DiscussionKeys.ID) for d in featured_discussions if d.get(DiscussionKeys.ID)]
 
-        # Step 6b: Loading image-discussion map (optional, may be None)
-        image_discussion_map = state.get(Keys.IMAGE_DISCUSSION_MAP)
+        # Step 6b: Build the image map for the structured image_descriptions block.
+        # Media text itself is already inlined into the messages by parse_media_content;
+        # this map only drives the rendered "Images shared" block. Fail-soft.
+        image_discussion_map = None
+        manifest_path = state.get(Keys.IMAGE_MANIFEST_PATH)
+        discussions_path = state.get(Keys.SEPARATE_DISCUSSIONS_FILE_PATH)
+        if manifest_path and discussions_path and os.path.exists(manifest_path) and os.path.exists(discussions_path):
+            try:
+                image_discussion_map = await asyncio.to_thread(build_image_discussion_map, manifest_path, discussions_path)
+            except Exception as e:
+                logger.warning(f"Failed to build image map for chat_name={chat_name} (fail-soft): {e}", extra={"error": str(e)})
 
         content_result = await content_generator.generate_content(
             operation=ContentGenerationOperations.GENERATE_NEWSLETTER_SUMMARY,
@@ -997,7 +1006,7 @@ def build_newsletter_generation_graph() -> StateGraph:
     Building and compiling the newsletter generation workflow graph.
 
     Graph Structure:
-    START → setup_directories → extract_messages → extract_images →
+    START → setup_directories → extract_messages → parse_media_content →
     preprocess_messages → translate_messages → separate_discussions → slm_enrichment →
     rank_discussions → generate_content → enrich_with_links → translate_final_summary → END
 
@@ -1018,13 +1027,12 @@ def build_newsletter_generation_graph() -> StateGraph:
     # to avoid parallel login attempts that cause rate limiting
     builder.add_node(NodeNames.SingleChatAnalyzer.SETUP_DIRECTORIES, setup_directories)
     builder.add_node(NodeNames.SingleChatAnalyzer.EXTRACT_MESSAGES, extract_messages)
-    builder.add_node(NodeNames.SingleChatAnalyzer.EXTRACT_IMAGES, extract_images_node)  # Image extraction (optional, controlled by VISION_ENABLED)
+    builder.add_node(NodeNames.SingleChatAnalyzer.PARSE_MEDIA_CONTENT, parse_media_content)  # Media -> inline text (optional, controlled by VISION_ENABLED)
     builder.add_node(NodeNames.SingleChatAnalyzer.PREPROCESS_MESSAGES, preprocess_messages)
     builder.add_node(NodeNames.SingleChatAnalyzer.TRANSLATE_MESSAGES, translate_messages)
     builder.add_node(NodeNames.SingleChatAnalyzer.SEPARATE_DISCUSSIONS, separate_discussions)
     builder.add_node(NodeNames.SingleChatAnalyzer.SLM_ENRICHMENT, slm_enrichment_node)  # SLM multi-label enrichment (optional, controlled by SLM_ENRICHMENT_ENABLED)
     builder.add_node(NodeNames.SingleChatAnalyzer.RANK_DISCUSSIONS, rank_discussions)
-    builder.add_node(NodeNames.SingleChatAnalyzer.ASSOCIATE_IMAGES, associate_images_node)
     builder.add_node(NodeNames.SingleChatAnalyzer.GENERATE_CONTENT, generate_content)
     builder.add_node(NodeNames.SingleChatAnalyzer.ENRICH_WITH_LINKS, enrich_with_links)
     builder.add_node(NodeNames.SingleChatAnalyzer.TRANSLATE_FINAL_SUMMARY, translate_final_summary)
@@ -1033,14 +1041,13 @@ def build_newsletter_generation_graph() -> StateGraph:
     # NOTE: Session validation now happening once at orchestrator level before workers start
     builder.add_edge(START, NodeNames.SingleChatAnalyzer.SETUP_DIRECTORIES)
     builder.add_edge(NodeNames.SingleChatAnalyzer.SETUP_DIRECTORIES, NodeNames.SingleChatAnalyzer.EXTRACT_MESSAGES)
-    builder.add_edge(NodeNames.SingleChatAnalyzer.EXTRACT_MESSAGES, NodeNames.SingleChatAnalyzer.EXTRACT_IMAGES)
-    builder.add_edge(NodeNames.SingleChatAnalyzer.EXTRACT_IMAGES, NodeNames.SingleChatAnalyzer.PREPROCESS_MESSAGES)
+    builder.add_edge(NodeNames.SingleChatAnalyzer.EXTRACT_MESSAGES, NodeNames.SingleChatAnalyzer.PARSE_MEDIA_CONTENT)
+    builder.add_edge(NodeNames.SingleChatAnalyzer.PARSE_MEDIA_CONTENT, NodeNames.SingleChatAnalyzer.PREPROCESS_MESSAGES)
     builder.add_edge(NodeNames.SingleChatAnalyzer.PREPROCESS_MESSAGES, NodeNames.SingleChatAnalyzer.TRANSLATE_MESSAGES)
     builder.add_edge(NodeNames.SingleChatAnalyzer.TRANSLATE_MESSAGES, NodeNames.SingleChatAnalyzer.SEPARATE_DISCUSSIONS)
     builder.add_edge(NodeNames.SingleChatAnalyzer.SEPARATE_DISCUSSIONS, NodeNames.SingleChatAnalyzer.SLM_ENRICHMENT)
     builder.add_edge(NodeNames.SingleChatAnalyzer.SLM_ENRICHMENT, NodeNames.SingleChatAnalyzer.RANK_DISCUSSIONS)
-    builder.add_edge(NodeNames.SingleChatAnalyzer.RANK_DISCUSSIONS, NodeNames.SingleChatAnalyzer.ASSOCIATE_IMAGES)
-    builder.add_edge(NodeNames.SingleChatAnalyzer.ASSOCIATE_IMAGES, NodeNames.SingleChatAnalyzer.GENERATE_CONTENT)
+    builder.add_edge(NodeNames.SingleChatAnalyzer.RANK_DISCUSSIONS, NodeNames.SingleChatAnalyzer.GENERATE_CONTENT)
     builder.add_edge(NodeNames.SingleChatAnalyzer.GENERATE_CONTENT, NodeNames.SingleChatAnalyzer.ENRICH_WITH_LINKS)
     builder.add_edge(NodeNames.SingleChatAnalyzer.ENRICH_WITH_LINKS, NodeNames.SingleChatAnalyzer.TRANSLATE_FINAL_SUMMARY)
     builder.add_edge(NodeNames.SingleChatAnalyzer.TRANSLATE_FINAL_SUMMARY, END)

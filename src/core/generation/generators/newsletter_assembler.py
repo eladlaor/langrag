@@ -27,12 +27,12 @@ from constants import (
     MAX_IMAGES_TOTAL,
     DEFAULT_LANGUAGE,
 )
-from custom_types.field_keys import DiscussionKeys, ImageKeys, NewsletterStructureKeys
+from custom_types.field_keys import DiscussionKeys, NewsletterStructureKeys
 from custom_types.newsletter_formats.langtalks.renderer import LangTalksRenderer
 from custom_types.newsletter_formats.langtalks.schema import (
     LlmResponseLangTalksNewsletterContent,
 )
-from graphs.single_chat_analyzer.associate_images import _build_image_discussion_map
+from core.generation.generators.media_associations import build_image_discussion_map, image_descriptions_for
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,7 @@ class NewsletterAssembler:
 
         The vision pipeline writes one manifest per chat at
         <run_dir>/<chat_subdir>/images/image_manifest.json, so a consolidated run can
-        carry several. Each is built via the shared, pure _build_image_discussion_map
+        carry several. Each is built via the shared, pure build_image_discussion_map
         (which applies the per-discussion + total caps), then merged here under the
         global MAX_IMAGES_TOTAL budget.
 
@@ -113,7 +113,7 @@ class NewsletterAssembler:
             if total >= MAX_IMAGES_TOTAL:
                 break
             try:
-                per_manifest = _build_image_discussion_map(str(manifest_path), str(self._source_path))
+                per_manifest = build_image_discussion_map(str(manifest_path), str(self._source_path))
             except Exception as e:
                 logger.warning(f"Skipping image manifest {manifest_path} (fail-soft): {e}", extra={"error": str(e)})
                 continue
@@ -245,23 +245,11 @@ class NewsletterAssembler:
             **metadata,
         }
 
-        image_descriptions = self._image_descriptions_for(source)
+        image_descriptions = image_descriptions_for(source.get(DiscussionKeys.ID, ""), self._image_map)
         if image_descriptions:
             assembled[NewsletterStructureKeys.IMAGE_DESCRIPTIONS] = image_descriptions
 
         return assembled
-
-    def _image_descriptions_for(self, source_discussion: dict) -> list[str]:
-        """
-        Return the verified image-description strings for a matched source discussion.
-
-        Looks up the source discussion's id in the cached image map and flattens the
-        per-image dicts down to their description strings. Fail-soft: returns an empty
-        list when there are no images or no id.
-        """
-        disc_id = source_discussion.get(DiscussionKeys.ID, "")
-        images = self._image_map.get(disc_id, []) if disc_id else []
-        return [img[ImageKeys.DESCRIPTION] for img in images if img.get(ImageKeys.DESCRIPTION)]
 
     def assemble_render_save(self, editorial: dict, language: str = "hebrew") -> dict:
         """

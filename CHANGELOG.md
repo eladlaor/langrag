@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-11-30
+
+### Changed
+- **Image content now participates in discussion ranking.** The two-stage image path (`extract_images` before preprocessing plus a post-rank `associate_images` join) is replaced by a single `parse_media_content` stage that runs before preprocessing and writes each vision description back into the message stream, so image-heavy discussions can be selected on what their images show. The pipeline progress stage is renamed from `extract_images` to `parse_media_content`.
+- **Per-chat newsletters now render the structured image block** (`image_descriptions`), previously attached only to consolidated newsletters, via shared helpers in `core/generation/generators/media_associations.py`. Consolidated output is unchanged.
+
+### Removed
+- The prompt-only `IMAGE CONTEXT:` block and `custom_types/newsletter_formats/image_context.py`, made redundant by inlined descriptions.
+
 ## [1.23.0] - 2026-07-04
 
 ### Added
@@ -451,7 +460,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial public release.
 
-[Unreleased]: https://github.com/eladlaor/langrag/compare/v1.23.0...HEAD
+[Unreleased]: https://github.com/eladlaor/langrag/compare/v1.24.0...HEAD
+[1.24.0]: https://github.com/eladlaor/langrag/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/eladlaor/langrag/compare/v1.22.0...v1.23.0
 [1.22.0]: https://github.com/eladlaor/langrag/compare/v1.21.0...v1.22.0
 [1.20.1]: https://github.com/eladlaor/langrag/compare/v1.20.0...v1.20.1
