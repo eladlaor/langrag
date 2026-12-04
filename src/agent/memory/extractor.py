@@ -22,6 +22,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from custom_types.db_schemas import MemoryNamespace
 
+from .memory_context import is_assistant_directive
 from .mongodb_store import MongoDBStore, new_memory_id
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,15 @@ async def extract_and_persist_memories(
 
         content = str(item.get("content", "")).strip()
         if not content:
+            continue
+        if is_assistant_directive(content):
+            # Memories are re-presented to the agent every later session, so a
+            # candidate phrased as an instruction to the assistant is a
+            # persistent-injection attempt, not a fact about the user.
+            logger.warning(
+                "extractor candidate reads as an assistant directive; not persisted",
+                extra={"function": "extract_and_persist_memories", "user_id": user_id, "content_preview": content[:80]},
+            )
             continue
 
         ns_raw = str(item.get("namespace", "")).lower()

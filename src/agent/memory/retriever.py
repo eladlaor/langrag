@@ -2,8 +2,9 @@
 
 The retriever runs the user's current message (or a synthesized query) as
 a hybrid search across all three memory namespaces, dedupes the union,
-and returns the top-K by fused score. Results are rendered into the
-system prompt by the agent node (commit 7).
+and returns the top-K by fused score. The agent node renders results into
+the latest user turn as an untrusted block (see `memory_context`), never
+into the system prompt.
 """
 
 from __future__ import annotations

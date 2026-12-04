@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.24.1] - 2026-12-04
+
+### Security
+- **Agent long-term memories no longer enter the system prompt**: they reach the model only inside the latest user turn, as a sanitized block labelled user-asserted and untrusted, and memory writes that read as instructions to the assistant are refused.
+
 ## [1.24.0] - 2026-11-30
 
 ### Changed
@@ -460,7 +465,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial public release.
 
-[Unreleased]: https://github.com/eladlaor/langrag/compare/v1.24.0...HEAD
+[Unreleased]: https://github.com/eladlaor/langrag/compare/v1.24.1...HEAD
+[1.24.1]: https://github.com/eladlaor/langrag/compare/v1.24.0...v1.24.1
 [1.24.0]: https://github.com/eladlaor/langrag/compare/v1.23.0...v1.24.0
 [1.23.0]: https://github.com/eladlaor/langrag/compare/v1.22.0...v1.23.0
 [1.22.0]: https://github.com/eladlaor/langrag/compare/v1.21.0...v1.22.0

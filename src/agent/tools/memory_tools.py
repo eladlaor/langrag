@@ -20,6 +20,7 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.types import interrupt
 
 from agent.auth.user_context import current_user_context
+from agent.memory.memory_context import is_assistant_directive
 from agent.memory.mongodb_store import VALUE_CONTENT, new_memory_id
 from custom_types.db_schemas import MemoryNamespace
 
@@ -70,6 +71,15 @@ def build_memory_tools(store_factory: Callable[[], _StoreLike]) -> list[BaseTool
                 f"Unknown memory namespace: {namespace!r}. "
                 f"Valid: {[str(n) for n in MemoryNamespace]}"
             ) from e
+        if is_assistant_directive(content):
+            logger.warning(
+                "remember refused content that reads as an assistant directive",
+                extra={"function": "remember", "user_id": ctx.user_id, "content_preview": content[:80]},
+            )
+            raise ValueError(
+                "Refused: memory content reads as an instruction to the assistant. "
+                "Store a fact or preference about the user instead."
+            )
 
         store = store_factory()
         memory_id = new_memory_id()
