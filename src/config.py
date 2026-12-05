@@ -502,7 +502,7 @@ class RAGSettings(BaseSettings):
     vector_search_top_k: int = Field(default=20, description="Top-K candidates from vector search before reranking")
     vector_search_num_candidates_multiplier: int = Field(default=15, ge=1, description="Multiplier applied to top_k to derive $vectorSearch numCandidates for both the vector-only and hybrid ($rankFusion) RAG retrieval paths. Bumped from 10 -> 15 to widen the HNSW candidate pool and improve recall at the cost of a small extra mongot scan.")
     rerank_top_k: int = Field(default=5, description="Top-K chunks after reranking for context window")
-    hybrid_enabled: bool = Field(default=True, description="When true, retrieve via MongoDB 8.1+ $rankFusion (server-side RRF over vector + lexical) instead of vector-only search. Requires the lexical Atlas Search index 'rag_chunks_lexical' to be built (created automatically on startup by ensure_indexes()).")
+    hybrid_enabled: bool = Field(default=True, description="When true, retrieve via MongoDB 8.1+ $rankFusion (server-side RRF over vector + lexical) instead of vector-only search. Requires the lexical Atlas Search index 'rag_chunks_lexical' to be built (created automatically on startup by ensure_indexes()). Set false on MongoDB 8.0 clusters (e.g. Atlas M0), which reject $rankFusion. Env: RAG_HYBRID_ENABLED.")
     min_similarity_score: float = Field(default=0.5, description="Minimum NORMALIZED Atlas vectorSearchScore (1+cosine)/2, in [0,1], NOT raw cosine. Compared directly against $meta:'vectorSearchScore' by both the vector-only and hybrid retrieval paths. With text-embedding-3-small, normalized question->passage scores cluster in the 0.5-0.75 range; values >=0.7 starve retrieval. Override per deployment.")
     min_answer_evidence_score: float = Field(default=0.0, ge=0.0, le=1.0, description="Answer evidence gate: minimum absolute evidence_score (normalized vector cosine, same scale as min_similarity_score) the BEST retrieved chunk must reach before an LLM answer is generated; below it every generation surface refuses. 0.0 disables. Must exceed min_similarity_score to have effect; tune per deployment.")
     max_conversation_history: int = Field(default=10, description="Maximum number of previous messages to include as conversation context")
@@ -522,9 +522,24 @@ class RAGSettings(BaseSettings):
     newsletter_chunk_size: int = Field(default=1500, description="Target chunk size in characters for newsletter content")
     newsletter_chunk_overlap: int = Field(default=300, description="Character overlap between consecutive newsletter chunks")
 
+    # Chat-discussion chunking (ChatMessageSource: raw community discussions)
+    chat_chunk_size: int = Field(default=1500, description="Target chunk size in characters for chat discussion transcripts")
+    chat_chunk_overlap: int = Field(default=200, description="Character overlap (trailing whole messages) between consecutive chat discussion chunks")
+    chat_ingest_min_ranking_score: float = Field(default=0.0, ge=0.0, le=10.0, description="Default minimum discussion ranking_score (0-10) required for a discussion to be ingested into the RAG corpus; 0 ingests every ranked discussion. Overridable per ingest request.")
+
+    # Podcast feed polling (per-show RSS watch for new episodes)
+    feed_polling_enabled: bool = Field(default=False, description="Poll each ingestible show's RSS feed for new episodes. Default OFF: enabling it makes the service download audio on its own, which implies transcription cost.")
+    feed_poll_interval_hours: int = Field(default=6, description="How often each show's feed is polled. Podcasts publish weekly at most, so this is about latency to a new episode, not keeping up.")
+    feed_poll_max_episodes: int = Field(default=5, description="Max new episodes downloaded per poll per show. Bounds a first poll against a long back catalogue, where every episode implies a transcription.")
+
+    # Episode transcribe-and-ingest worker
+    podcast_worker_enabled: bool = Field(default=False, description="Drain the episode ingestion queue in-process. Default OFF: transcription is CPU-heavy (roughly 1-3x audio duration) and should be switched on deliberately.")
+    podcast_worker_poll_interval_seconds: int = Field(default=30, description="How long the worker waits before re-checking an empty queue.")
+    podcast_job_max_attempts: int = Field(default=3, description="Attempts before an episode is failed terminally, so a permanently broken file cannot cycle through the queue forever.")
+
     # Transcription
-    transcription_provider: str = Field(default="openai", description="Transcription provider: 'openai' (Whisper API) or 'local' (pre-computed speaker-diarized transcripts from data/podcasts/transcripts/, produced by the extract-podcasts pipeline; fail-fast if missing)")
-    local_transcripts_dir: str = Field(default="data/podcasts/transcripts", description="Directory holding pre-computed per-episode transcript folders (segments.json + turns.json) for the 'local' transcription provider")
+    transcription_provider: str = Field(default="openai", description="Transcription provider: 'openai' (Whisper API) or 'local' (pre-computed speaker-diarized transcripts from data/langtalks/podcasts/transcripts/, produced by the extract-podcasts pipeline; fail-fast if missing)")
+    local_transcripts_dir: str = Field(default="data/langtalks/podcasts/transcripts", description="Default (LangTalks) directory holding pre-computed per-episode transcript folders (segments.json + turns.json) for the 'local' transcription provider. Used only as the provider's standalone default; multi-show ingestion goes through PodcastSource, which builds a per-slug LocalTranscriptsProvider pointing at data/{slug}/podcasts/transcripts so non-langtalks shows resolve their own transcripts.")
     local_transcripts_language: str = Field(default="he", description="Language code stamped on transcripts loaded by the 'local' transcription provider")
     whisper_model: str = Field(default="whisper-1", description="OpenAI Whisper model name")
     local_whisper_url: str = Field(default="http://whisper:9000", description="Local Whisper Docker service URL")
@@ -546,6 +561,8 @@ class RAGSettings(BaseSettings):
         default=45, ge=0, description="TTL (seconds) for re-authorizing a key on the Streamable HTTP MCP transport. A revoked/rotated key must not keep working, so authorize_current_tool re-resolves it against the live enabled flag once the resolved record is older than this. On the stateless transport records are resolved fresh per request, so this is a cheap backstop. 0 = re-resolve every call. Env: RAG_MCP_KEY_REAUTH_TTL_SECONDS."
     )
     mcp_allowed_hosts: str = Field(default="", description="Comma-separated Host allowlist for the Streamable HTTP MCP transport (MCP SDK DNS-rebinding guard). nginx/Cloudflare forward Host: mcp.langrag.ai; the SDK default allowlist is localhost-only and 421s that host. Set the public host(s) here to allow them. Empty string DISABLES DNS-rebinding protection, safe when nginx is the sole ingress and pins the vhost to this upstream. Env: RAG_MCP_ALLOWED_HOSTS.")
+    mcp_origin_secret: str = Field(default="", description="Shared secret the edge (Cloudflare) adds as the X-LangRAG-Origin-Auth header. When set, the MCP HTTP app 403s every request except GET /health that lacks a matching header, so the publicly reachable *.run.app origin cannot be hit directly (bypassing Cloudflare and spoofing CF-Connecting-IP). A request carrying the matching header also has its X-LangRAG-Client-IP (set by the Cloudflare Worker) trusted as the client IP for per-IP quotas. Empty = guard off and X-LangRAG-Client-IP ignored (local dev). Env: RAG_MCP_ORIGIN_SECRET.")
+    mcp_ensure_indexes_on_startup: bool = Field(default=True, description="On MCP HTTP startup, ensure in the background ONLY the indexes the public podcast tools use (rag_chunks vector, plus lexical when hybrid_enabled, plus the catalog/auth/quota collections). Never blocks or crashes startup; failures are logged. Env: RAG_MCP_ENSURE_INDEXES_ON_STARTUP.")
     rate_limit_enabled: bool = Field(default=True, description="Apply slowapi rate limits on RAG endpoints.")
 
     # Public podcast-MCP consumer key self-service (langrag.ai/podcasts).
@@ -580,6 +597,7 @@ class RAGSettings(BaseSettings):
     mcp_anonymous_enabled: bool = Field(default=True, description="Allow keyless (anonymous) access to the public podcast-MCP tools. When false, requests without a bearer are 401-rejected exactly as before (rollback lever). Env: RAG_MCP_ANONYMOUS_ENABLED.")
     mcp_anon_max_queries_per_ip_per_day: int = Field(default=200, ge=1, description="Anonymous-lane per-IP daily quota on search_podcasts (keyed by hashed client IP + UTC day). Checked BEFORE the owner-paid embedding call. Env: RAG_MCP_ANON_MAX_QUERIES_PER_IP_PER_DAY.")
     mcp_anon_query_rate_per_min: int = Field(default=10, ge=1, description="In-process per-IP sliding-window rate limit (requests/min) for the anonymous lane; deliberately lower than the keyed mcp_query_rate_per_min since an unauthenticated flood is the primary abuse vector. Env: RAG_MCP_ANON_QUERY_RATE_PER_MIN.")
+    mcp_anon_soft_warning_enabled: bool = Field(default=True, description="Append a non-blocking notice on the LAST keyless query of the day inviting the caller to get a free API key that raises their daily limit. Env: RAG_MCP_ANON_SOFT_WARNING_ENABLED.")
     mcp_anon_global_daily_max: int = Field(default=5000, ge=1, description="Global daily cap on anonymous-lane search calls across ALL IPs (anonymous breaker), consumed IN ADDITION to mcp_global_embed_daily_max. Past it, keyless search returns a clean tool error suggesting a free API key. Env: RAG_MCP_ANON_GLOBAL_DAILY_MAX.")
     mcp_max_sse_connections: int = Field(default=100, ge=1, description="Max simultaneous SSE connections accepted by the MCP transport (:8765). Enforcement point is the SSE auth middleware (owned by the auth layer); this is the single source of truth for the cap. Env: RAG_MCP_MAX_SSE_CONNECTIONS.")
 

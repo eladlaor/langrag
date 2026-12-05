@@ -4,6 +4,8 @@ Unit tests for API rate limiting.
 
 from fastapi import FastAPI
 
+import api.rate_limiting as rate_limiting_module
+
 from api.rate_limiting import (
     setup_rate_limiting,
     limiter,
@@ -48,7 +50,9 @@ class TestSetupRateLimiting:
 
         # Verify limiter is set on app state
         assert hasattr(app.state, 'limiter')
-        assert app.state.limiter is limiter
+        # Read the module attribute at call time: other tests reload api.rate_limiting,
+        # which rebinds `limiter` and leaves the name imported above stale.
+        assert app.state.limiter is rate_limiting_module.limiter
 
     def test_adds_exception_handler(self):
         """setup_rate_limiting adds RateLimitExceeded handler."""

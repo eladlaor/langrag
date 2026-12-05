@@ -38,12 +38,19 @@ RUN apt-get update && apt-get install -y \
 # Install uv for faster dependency management
 RUN pip install --no-cache-dir uv
 
-# Copy pyproject.toml for dependency installation
-COPY pyproject.toml .
+# Copy pyproject.toml AND uv.lock so dependency resolution is reproducible.
+# Without uv.lock in the build context the install resolved versions freely
+# from the unbounded ranges in pyproject.toml, which is how a stale image once
+# pulled langfuse 4.x despite the repo pinning 2.60.10. We export the locked
+# set to requirements and install that into the SYSTEM interpreter (the runtime
+# invokes `uvicorn` on system Python directly, so packages must live there, not
+# in a .venv).
+COPY pyproject.toml uv.lock ./
 
-# Install Python dependencies from pyproject.toml
-# Using --no-build-isolation to avoid rebuilding setuptools
-RUN uv pip install --system --no-build-isolation .
+# Export the exact locked versions, then install them system-wide (no free
+# resolution). --frozen fails the build if the lock is out of sync with pyproject.
+RUN uv export --frozen --no-dev --no-emit-project -o /tmp/requirements.lock.txt \
+    && uv pip install --system --no-build-isolation -r /tmp/requirements.lock.txt
 
 # Copy backend application code
 COPY src/ ./src/

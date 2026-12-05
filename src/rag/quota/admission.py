@@ -58,6 +58,22 @@ def _key_signup_hint() -> str:
     return f"Get a free API key at {get_settings().rag.podcast_consumer_verify_base_url} for higher limits."
 
 
+def _anon_daily_quota_reject_message() -> str:
+    """The keyless per-IP daily-quota reject copy (funnel wording, never implies money).
+
+    Explains the keyless day-limit and that a FREE API key (no payment, ever)
+    raises it — the service is free on both lanes. Kept as a helper alongside
+    ``_key_signup_hint`` so all keyless funnel copy lives in one place.
+    """
+    rag = get_settings().rag
+    url = rag.podcast_consumer_verify_base_url
+    return (
+        f"You've reached today's keyless limit of {rag.mcp_anon_max_queries_per_ip_per_day} questions. "
+        f"It resets tomorrow (UTC). To raise your daily limit, grab a free API key at {url} — "
+        "no payment, just your email. The service is free either way; a key just lifts the per-day cap."
+    )
+
+
 def _get_rate_limiter() -> SlidingWindowRateLimiter:
     """Build (once) and return the process-wide per-key rate limiter."""
     global _rate_limiter
@@ -104,7 +120,7 @@ async def enforce_query_admission(key_id: str, *, quota_repo: DailyQueryQuotaRep
         )
 
 
-async def enforce_anonymous_admission(anon_key_id: str, *, quota_repo: DailyQueryQuotaRepository) -> None:
+async def enforce_anonymous_admission(anon_key_id: str, *, quota_repo: DailyQueryQuotaRepository) -> int | None:
     """Enforce the anonymous (keyless) lane's admission stack. Raise on rejection.
 
     Cheapest first, all BEFORE any owner-paid embedding call:
@@ -114,6 +130,10 @@ async def enforce_anonymous_admission(anon_key_id: str, *, quota_repo: DailyQuer
 
     Rejection messages point at the free key-issuance page since a key unlocks
     the higher per-key tier.
+
+    Returns the number of keyless queries left for this IP AFTER this one (from
+    the per-IP quota branch) so the tool path can append a non-blocking signup
+    nudge on the final keyless query. ``0`` means this was the last allowed one.
     """
     rag = get_settings().rag
 
@@ -123,10 +143,10 @@ async def enforce_anonymous_admission(anon_key_id: str, *, quota_repo: DailyQuer
             reason=ADMISSION_REASON_RATE_LIMIT,
         )
 
-    within_ip_quota = await quota_repo.check_and_increment_key(anon_key_id, limit=rag.mcp_anon_max_queries_per_ip_per_day)
+    within_ip_quota, remaining = await quota_repo.check_and_increment_key_with_remaining(anon_key_id, limit=rag.mcp_anon_max_queries_per_ip_per_day)
     if not within_ip_quota:
         raise QueryAdmissionError(
-            f"Daily keyless quota exceeded: max {rag.mcp_anon_max_queries_per_ip_per_day} queries/day per IP. Try again tomorrow (UTC). {_key_signup_hint()}",
+            _anon_daily_quota_reject_message(),
             reason=ADMISSION_REASON_DAILY_QUOTA,
         )
 
@@ -136,6 +156,8 @@ async def enforce_anonymous_admission(anon_key_id: str, *, quota_repo: DailyQuer
             f"Keyless capacity for today is exhausted (global daily cap). Try again tomorrow (UTC). {_key_signup_hint()}",
             reason=RAG_REJECT_REASON_ANON_GLOBAL_BREAKER,
         )
+
+    return remaining
 
 
 def _reset_for_tests() -> None:

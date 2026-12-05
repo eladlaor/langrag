@@ -112,6 +112,32 @@ resource "hcloud_server" "langrag" {
   }
 }
 
+# --- Private network (langrag-net) ---
+# Created ad-hoc on 2026-07-02, imported into tfstate on 2026-07-05 (IaC rule:
+# all infra must be in tfstate). Hetzner cloud firewalls do NOT filter
+# private-network traffic; isolation of private-only services is achieved by
+# binding them to the private IP and exposing no public port.
+
+resource "hcloud_network" "langrag" {
+  name     = "langrag-net"
+  ip_range = "10.0.0.0/16"
+}
+
+resource "hcloud_network_subnet" "langrag" {
+  network_id   = hcloud_network.langrag.id
+  type         = "cloud"
+  network_zone = "eu-central"
+  ip_range     = "10.0.0.0/24"
+}
+
+resource "hcloud_server_network" "prod" {
+  server_id  = hcloud_server.langrag.id
+  network_id = hcloud_network.langrag.id
+  ip         = "10.0.0.2"
+
+  depends_on = [hcloud_network_subnet.langrag]
+}
+
 # --- Cloudflare DNS ---
 
 resource "cloudflare_record" "root" {

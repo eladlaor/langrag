@@ -10,7 +10,7 @@ API contract compatibility.
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from constants import OutputAction, BatchJobStatus, LinkEnrichmentStatus
+from constants import OutputAction, BatchJobStatus, LinkEnrichmentStatus, PODCAST_SLUG_LANGTALKS
 from custom_types.db_schemas import UserRole
 
 
@@ -244,33 +244,33 @@ class PeriodicNewsletterRequest(BaseModel):
     force_refresh_consolidated_translation: bool | None = Field(False, description="Force re-translation of consolidated newsletter")
 
     # LinkedIn draft creation (DEPRECATED: use output_actions=["send_linkedin"] instead)
-    create_linkedin_draft: bool | None = Field(False, description="DEPRECATED: Use output_actions=['send_linkedin'] instead. " "Create LinkedIn draft post after newsletter generation (requires n8n setup).")
+    create_linkedin_draft: bool | None = Field(False, description="DEPRECATED: Use output_actions=['send_linkedin'] instead. Create LinkedIn draft post after newsletter generation (requires n8n setup).")
 
     # HITL selection timeout (optional)
     hitl_selection_timeout_minutes: int | None = Field(
         0,  # Default: 0 (no HITL, automatic selection)
-        description="Timeout for human-in-the-loop discussion selection in minutes. " "Set to 0 to disable HITL (automatic selection of top discussions). " "Default: 0 (automatic, no human intervention required)",
+        description="Timeout for human-in-the-loop discussion selection in minutes. Set to 0 to disable HITL (automatic selection of top discussions). Default: 0 (automatic, no human intervention required)",
         ge=0,  # Greater than or equal to 0
     )
 
     # Top-K discussions configuration (optional)
-    top_k_discussions: int | None = Field(5, description="Number of discussions to feature in full (1 primary + rest secondary). " "Remaining discussions become brief mentions in 'worth_mentioning' section. " "Default: 5 (1 primary + 4 secondary discussions)", ge=1, le=20)
+    top_k_discussions: int | None = Field(5, description="Number of discussions to feature in full (1 primary + rest secondary). Remaining discussions become brief mentions in 'worth_mentioning' section. Default: 5 (1 primary + 4 secondary discussions)", ge=1, le=20)
 
     # Anti-repetition configuration (optional)
-    previous_newsletters_to_consider: int | None = Field(5, description="Number of previous newsletters to check for repetition detection. " "Topics covered in previous newsletters will be downranked. " "Set to 0 to disable anti-repetition. Default: 5 (or max available if fewer exist).", ge=0, le=20)
+    previous_newsletters_to_consider: int | None = Field(5, description="Number of previous newsletters to check for repetition detection. Topics covered in previous newsletters will be downranked. Set to 0 to disable anti-repetition. Default: 5 (or max available if fewer exist).", ge=0, le=20)
 
     # Discussion merging configuration (optional)
-    enable_discussion_merging: bool | None = Field(True, description="Enable merging of similar discussions across chats into enriched super-discussions. " "When enabled, discussions covering the same topic from different groups are combined " "to provide comprehensive coverage without repetition. Default: True for multi-chat.")
-    similarity_threshold: str | None = Field("moderate", description="How aggressively to merge similar discussions. " "'strict' = only near-identical topics, " "'moderate' = same topic + clear subtopics, " "'aggressive' = all related topics. Default: 'moderate'.")
+    enable_discussion_merging: bool | None = Field(True, description="Enable merging of similar discussions across chats into enriched super-discussions. When enabled, discussions covering the same topic from different groups are combined to provide comprehensive coverage without repetition. Default: True for multi-chat.")
+    similarity_threshold: str | None = Field("moderate", description="How aggressively to merge similar discussions. 'strict' = only near-identical topics, 'moderate' = same topic + clear subtopics, 'aggressive' = all related topics. Default: 'moderate'.")
 
     # MMR diversity configuration (optional)
-    enable_mmr_diversity: bool | None = Field(True, description="Enable MMR (Maximal Marginal Relevance) diversity reranking for top-K selection. " "When enabled, discussions are selected to balance quality and diversity, " "preventing multiple discussions about the same topic. " "Uses embeddings to measure topical similarity. Default: True.")
-    mmr_lambda: float | None = Field(0.7, ge=0.0, le=1.0, description="MMR balance parameter (0-1). Controls quality vs diversity trade-off. " "0.7 (default) = 70% quality, 30% diversity (recommended). " "1.0 = pure quality ranking (disable diversity). " "0.0 = pure diversity (ignore quality). " "0.5 = equal weight.")
+    enable_mmr_diversity: bool | None = Field(None, description="Enable MMR (Maximal Marginal Relevance) diversity reranking for top-K selection. When enabled, discussions are selected to balance quality and diversity, preventing multiple discussions about the same topic. Uses embeddings to measure topical similarity. Omit (null) to use the server default RANKING_ENABLE_MMR_DIVERSITY (true unless overridden).")
+    mmr_lambda: float | None = Field(None, ge=0.0, le=1.0, description="MMR balance parameter (0-1). Controls quality vs diversity trade-off. Omit (null) to use the server default RANKING_MMR_LAMBDA (0.7 unless overridden). 0.7 = 70% quality, 30% diversity (recommended). 1.0 = pure quality ranking (disable diversity). 0.0 = pure diversity (ignore quality). 0.5 = equal weight.")
 
     # Output actions (optional)
     # Includes infrastructure (save_local, webhook, send_email) and publishing platforms (send_substack, send_linkedin).
     # Publishing platform actions are validated against community-specific allowed destinations.
-    output_actions: list[str] | None = Field(None, description=f"Output actions: {', '.join(OutputAction)}. " "Publishing platform actions (send_substack, send_linkedin) must be allowed " "for the specified data_source_name community.", example=[OutputAction.SAVE_LOCAL])
+    output_actions: list[str] | None = Field(None, description=f"Output actions: {', '.join(OutputAction)}. Publishing platform actions (send_substack, send_linkedin) must be allowed for the specified data_source_name community.", example=[OutputAction.SAVE_LOCAL])
     webhook_url: str | None = Field(None, description="Webhook URL for webhook action")
     email_recipients: list[str] | None = Field(None, description="Email recipients for send_email action")
     substack_blog_id: str | None = Field(None, description="Substack blog ID for send_substack action (optional)")
@@ -279,7 +279,7 @@ class PeriodicNewsletterRequest(BaseModel):
     enable_image_extraction: bool | None = Field(False, description="Extract and store images from messages. Requires VISION_ENABLED=true in environment.")
 
     # Batch API configuration (optional) - for 50% cost reduction
-    use_batch_api: bool | None = Field(False, description="Use OpenAI Batch API for translation (50% cost savings). " "When enabled, the request is queued for background processing. " "Returns a job_id immediately - use GET /api/batch_jobs/{job_id} to check status. " "Default: False (synchronous processing with real-time progress).")
+    use_batch_api: bool | None = Field(False, description="Use OpenAI Batch API for translation (50% cost savings). When enabled, the request is queued for background processing. Returns a job_id immediately - use GET /api/batch_jobs/{job_id} to check status. Default: False (synchronous processing with real-time progress).")
     batch_webhook_url: str | None = Field(None, description="Webhook URL to notify when batch job completes (only used if use_batch_api=True)")
     batch_notification_email: str | None = Field(None, description="Email address to notify when batch job completes (only used if use_batch_api=True)")
 
@@ -537,7 +537,54 @@ class RAGSessionResponse(BaseModel):
 class RAGPodcastIngestRequest(BaseModel):
     """Request model for podcast ingestion (directory scan)."""
 
+    podcast_slug: str = Field(default=PODCAST_SLUG_LANGTALKS, description="Catalogued podcast show slug to scan/ingest (data/{slug}/podcasts/); must exist in the podcasts catalog and be approved for ingestion")
     force_refresh: bool = Field(default=False, description="Re-ingest already processed sources")
+
+
+class RAGPodcastOnboardRequest(BaseModel):
+    """Submit a podcast show for onboarding by URL.
+
+    The URL is what a user actually has — a Spotify/Apple/web show page — and is
+    resolved to the RSS feed behind it. `feed_url` short-circuits that when the
+    resolver cannot identify the show confidently.
+    """
+
+    url: str | None = Field(default=None, description="Show URL (Spotify, Apple, or a direct RSS feed). Resolved to a feed; omit only when supplying feed_url.")
+    feed_url: str | None = Field(default=None, description="RSS feed URL, bypassing resolution. Use when the resolver reports low confidence.")
+    slug: str | None = Field(default=None, description="Kebab-case slug for the show. Derived from the resolved title when omitted.")
+    title: str | None = Field(default=None, description="Display title. Taken from the feed match when omitted.")
+    language: str | None = Field(default=None, description="BCP-47 primary subtag of the spoken content (e.g. 'he', 'en').")
+    topics: list[str] | None = Field(default=None, description="Topic tags this show is catalogued under (e.g. ['ai']). Topics are data, not constants.")
+    auto_approve: bool = Field(default=False, description="Skip the pending-approval gate and clear the show for ingestion immediately. Off by default: approval is what bounds transcription cost.")
+
+
+class RAGPodcastOnboardResponse(BaseModel):
+    """Result of an onboarding attempt.
+
+    `confident` False means the show was NOT catalogued: the resolver could not
+    identify it well enough, and acting on a weak match would risk ingesting the
+    wrong show. `candidates` lets the caller pick, or resubmit with feed_url.
+    """
+
+    slug: str | None = Field(default=None, description="Catalogued slug, when the show was accepted.")
+    status: str | None = Field(default=None, description="Lifecycle status the show now holds (pending unless auto_approve).")
+    confident: bool = Field(description="Whether the show URL resolved to a feed confidently enough to catalogue.")
+    feed_url: str | None = Field(default=None, description="Resolved RSS feed URL.")
+    detail: str = Field(description="Human-readable explanation, including why a resolution was rejected.")
+    candidates: list[dict] = Field(default_factory=list, description="Scored feed candidates when resolution was not confident.")
+
+
+class RAGPodcastStatusResponse(BaseModel):
+    """Onboarding/ingestion progress for one show."""
+
+    slug: str
+    status: str = Field(description="Show lifecycle status (pending/approved/ingesting/active/failed).")
+    title: str | None = None
+    language: str | None = None
+    topics: list[str] = Field(default_factory=list)
+    feed_url: str | None = None
+    last_episode_seen_at: str | None = Field(default=None, description="Publish date of the newest episode observed on the feed.")
+    episode_jobs: dict[str, int] = Field(default_factory=dict, description="Per-status counts of this show's episode ingestion jobs.")
 
 
 class RAGSourceStats(BaseModel):
@@ -566,6 +613,17 @@ class RAGNewsletterIngestRequest(BaseModel):
     start_date: str | None = Field(None, description="Start date filter (YYYY-MM-DD)")
     end_date: str | None = Field(None, description="End date filter (YYYY-MM-DD)")
     force_refresh: bool = Field(default=False, description="Re-ingest already processed newsletters")
+
+
+class RAGChatDiscussionIngestRequest(BaseModel):
+    """Request model for chat-discussion ingestion (ChatMessageSource)."""
+
+    data_source_name: str = Field(default="langtalks", description="Community to ingest ranked discussions from")
+    limit: int = Field(default=50, ge=1, le=500, description="Number of most recent discussions to ingest")
+    start_date: str | None = Field(None, description="First-message date floor, YYYY-MM-DD (inclusive)")
+    end_date: str | None = Field(None, description="First-message date ceiling, YYYY-MM-DD (inclusive)")
+    min_ranking_score: float | None = Field(None, ge=0.0, le=10.0, description="Minimum discussion ranking_score (0-10); defaults to the configured chat_ingest_min_ranking_score")
+    force_refresh: bool = Field(default=False, description="Re-ingest already processed discussions")
 
 
 class RAGCitationResponse(BaseModel):

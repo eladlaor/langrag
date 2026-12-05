@@ -43,9 +43,10 @@ def source(monkeypatch):
 
     src._chunker = _Chunker()
     src._transcription_provider = _Transcriber()
+    src._podcast_slug = PODCAST_SLUG_LANGTALKS
 
-    monkeypatch.setattr(PodcastSource, "_resolve_audio_path", staticmethod(lambda sid: __import__("pathlib").Path("2026-03-01-ep.mp3")))
-    monkeypatch.setattr(PodcastSource, "_load_manifest_entry", staticmethod(lambda p: {}))
+    monkeypatch.setattr(PodcastSource, "_resolve_audio_path", lambda self, sid: __import__("pathlib").Path("2026-03-01-ep.mp3"))
+    monkeypatch.setattr(PodcastSource, "_load_manifest_entry", lambda self, p: {})
     return src
 
 

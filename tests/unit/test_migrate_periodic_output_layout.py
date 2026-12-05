@@ -7,8 +7,13 @@ Verifies plan_moves and migrate against a temporary directory tree.
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("migrate_periodic_output_layout", ROOT / "scripts" / "migrate_periodic_output_layout.py")
+SCRIPT = ROOT / "scripts" / "migrate_periodic_output_layout.py"
+if not SCRIPT.exists():
+    pytest.skip("scripts/migrate_periodic_output_layout.py not present", allow_module_level=True)
+_spec = importlib.util.spec_from_file_location("migrate_periodic_output_layout", SCRIPT)
 _mig = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mig)
 

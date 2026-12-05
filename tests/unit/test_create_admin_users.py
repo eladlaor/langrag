@@ -20,7 +20,11 @@ import pytest
 
 from custom_types.db_schemas import UserRole
 from rag.auth.passwords import verify_password
-from scripts.create_admin_users import AdminSpec, load_admin_specs, provision_admins
+# scripts/create_admin_users.py is not shipped in every export of this repo.
+_admin_cli = pytest.importorskip("scripts.create_admin_users", reason="scripts/create_admin_users.py not present")
+AdminSpec = _admin_cli.AdminSpec
+load_admin_specs = _admin_cli.load_admin_specs
+provision_admins = _admin_cli.provision_admins
 
 
 def _make_repo(existing_emails: set[str] | None = None) -> AsyncMock:

@@ -1,0 +1,47 @@
+{
+  "2026-12-02-xx-the-experimentation-era-is-over-enterprise-ai-with-tcs-and-mongodb.mp3": {
+    "episode_date": "2026-12-02",
+    "title": "The Experimentation Era Is Over! Enterprise AI with TCS and MongoDB",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-06-05-xx-modern-aiops-what-it-takes-to-build-reliable-ai-products.mp3": {
+    "episode_date": "2026-06-05",
+    "title": "Modern AIOps: What It Takes to Build Reliable AI Products",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-04-28-xx-how-rox-is-rebuilding-the-crm-for-the-ai-era-on-mongodb.mp3": {
+    "episode_date": "2026-04-28",
+    "title": "How Rox Is Rebuilding the CRM for the AI Era on MongoDB",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-04-21-xx-capgeminis-genpal-payments-data-monetization-in-action-with-mongodb.mp3": {
+    "episode_date": "2026-04-21",
+    "title": "Capgemini’s GenPAL: Payments Data Monetization in Action with MongoDB",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-04-15-xx-why-python-devs-are-ditching-raw-drivers-for-beanie.mp3": {
+    "episode_date": "2026-04-15",
+    "title": "Why Python Devs Are Ditching Raw Drivers for Beanie",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-03-31-xx-from-7-days-to-2-minutes-automating-workflows-with-knowledge-graphs.mp3": {
+    "episode_date": "2026-03-31",
+    "title": "From 7 Days to 2 Minutes: Automating Workflows with Knowledge Graphs",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-03-19-xx-from-data-to-decisions-powering-genagentic-ai-with-capgemini-mongodb.mp3": {
+    "episode_date": "2026-03-19",
+    "title": "From Data to Decisions: Powering gen/Agentic AI with Capgemini & MongoDB",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-03-06-xx-dont-build-your-own-ai-(unless-you-have-to).mp3": {
+    "episode_date": "2026-03-06",
+    "title": "Don't Build Your Own AI (Unless You Have To)",
+    "podcast_slug": "mongodb-podcast"
+  },
+  "2026-02-23-xx-how-to-build-production-ready-ai-agents-mongodb-atlas-google-vertex-ai.mp3": {
+    "episode_date": "2026-02-23",
+    "title": "How to Build Production-Ready AI Agents: MongoDB Atlas + Google Vertex AI",
+    "podcast_slug": "mongodb-podcast"
+  }
+}

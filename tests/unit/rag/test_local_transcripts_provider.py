@@ -67,3 +67,10 @@ def test_dominant_speaker_picks_max_overlap():
     assert _dominant_speaker(1.0, 6.0, turns) == "B"
     assert _dominant_speaker(0.0, 2.5, turns) == "A"
     assert _dominant_speaker(50.0, 60.0, turns) is None
+
+
+async def test_language_override_is_stamped_on_result(tmp_path):
+    _write_episode(tmp_path, "ep", segments=[{"start": 0.0, "end": 3.0, "text": "hello"}])
+    provider = LocalTranscriptsProvider(transcripts_dir=str(tmp_path), language="en")
+    result = await provider.transcribe("/anywhere/ep.mp3")
+    assert result.language == "en"

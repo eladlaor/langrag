@@ -79,6 +79,26 @@ class DailyQueryQuotaRepository(BaseRepository):
             return False
         return True
 
+    async def check_and_increment_key_with_remaining(self, key_id: str, *, limit: int) -> tuple[bool, int]:
+        """Reserve one query for ``key_id`` today and report the remaining budget.
+
+        Same atomic reserve-then-check as ``check_and_increment_key`` (one
+        ``_increment`` call, no second bump), but additionally returns how many
+        of ``key_id``'s daily queries are left AFTER this one. On the last allowed
+        query ``remaining == 0``; over the cap it is clamped to 0. The tuple lets
+        the keyless lane append a non-blocking signup nudge on the final query
+        without a second, race-prone counter read.
+        """
+        post = await self._increment(key_id, day=_utc_day())
+        within = post <= limit
+        remaining = max(0, limit - post)
+        if not within:
+            logger.warning(
+                "Per-key daily query quota exceeded",
+                extra={"event": "quota_exceeded", "key_id": key_id, "count": post, "limit": limit},
+            )
+        return within, remaining
+
     async def check_and_increment_global_embed(self, *, limit: int) -> bool:
         """Reserve one embedding against the global daily cap; False if tripped.
 

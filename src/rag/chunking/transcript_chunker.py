@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 
 from constants import ContentSourceType
+from custom_types.field_keys import RAGChunkMetadataKeys
 from rag.chunking.base import ChunkingStrategyInterface
 from rag.sources.base import ContentChunk
 from rag.transcription.interface import TranscriptionSegment
@@ -148,9 +149,9 @@ class TranscriptChunker(ChunkingStrategyInterface):
 
         chunk_metadata = {
             **base_metadata,
-            "timestamp_start": timestamp_start,
-            "timestamp_end": timestamp_end,
-            "speakers": speakers,
+            RAGChunkMetadataKeys.TIMESTAMP_START: timestamp_start,
+            RAGChunkMetadataKeys.TIMESTAMP_END: timestamp_end,
+            RAGChunkMetadataKeys.SPEAKERS: speakers,
         }
 
         return ContentChunk(

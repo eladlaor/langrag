@@ -23,7 +23,9 @@ class _SpyCollection:
     def __init__(self):
         self.last_pipeline: list[dict] | None = None
 
-    def aggregate(self, pipeline):
+    async def aggregate(self, pipeline):
+        # Motor/pymongo-async `aggregate` is itself a coroutine returning the
+        # cursor; production awaits it (`await (await coll.aggregate(...)).to_list()`).
         self.last_pipeline = pipeline
         return _FakeCursor()
 

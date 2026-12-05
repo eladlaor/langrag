@@ -311,6 +311,8 @@ class TestConversationsMessagesSplit:
         # Load the migration script as a module by file path (it lives in scripts/,
         # not on the package path).
         script_path = Path(__file__).resolve().parents[3] / "scripts" / "migrate_rag_conversations_messages.py"
+        if not script_path.exists():
+            pytest.skip("scripts/migrate_rag_conversations_messages.py not present")
         spec = importlib.util.spec_from_file_location("_migrate_rag_conv", script_path)
         migrate_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(migrate_mod)

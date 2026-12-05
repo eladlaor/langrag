@@ -7,7 +7,7 @@ pyannote via the audio-transcribe tool) instead of calling a paid API.
 
 Expected layout, produced per episode by the /extract-podcasts skill:
 
-    data/podcasts/transcripts/<audio-stem>/
+    data/langtalks/podcasts/transcripts/<audio-stem>/
         segments.json   # [{"start": s, "end": s, "text": "...", ...}, ...]
         turns.json      # [{"start": s, "end": s, "speaker": "SPEAKER_00"}, ...]
 
@@ -39,9 +39,11 @@ TURNS_FILENAME = "turns.json"
 class LocalTranscriptsProvider(TranscriptionProviderInterface):
     """Reads pre-computed, speaker-diarized transcripts from local disk."""
 
-    def __init__(self, transcripts_dir: str | None = None) -> None:
-        configured = transcripts_dir or get_settings().rag.local_transcripts_dir
-        self._transcripts_dir = Path(configured)
+    def __init__(self, transcripts_dir: str | None = None, language: str | None = None) -> None:
+        settings = get_settings().rag
+        self._transcripts_dir = Path(transcripts_dir or settings.local_transcripts_dir)
+        # Shows differ in spoken language; the caller passes the show's own.
+        self._language = language or settings.local_transcripts_language
 
     async def transcribe(self, audio_path: str) -> TranscriptionResult:
         stem = Path(audio_path).stem
@@ -88,7 +90,7 @@ class LocalTranscriptsProvider(TranscriptionProviderInterface):
             text=" ".join(s.text for s in segments),
             segments=segments,
             duration_seconds=duration,
-            language=get_settings().rag.local_transcripts_language,
+            language=self._language,
         )
 
     @staticmethod

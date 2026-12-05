@@ -276,8 +276,10 @@ docker-compose.override.yml
 
 archive/
 
-# Knowledge base (private, not for public repo)
-knowledge/
+# Knowledge base (private, not for public repo). Plans are tracked so the
+# escalate-to-owner handoff note and plans survive across machines.
+knowledge/*
+!knowledge/plans/
 
 # Scripts (private, not for public repo)
 scripts/
@@ -287,16 +289,17 @@ examples/
 
 logs
 
-# Podcast audio files (large binaries - keep .gitkeep only)
-data/podcasts/*.mp3
-data/podcasts/*.wav
-data/podcasts/*.m4a
-data/podcasts/*.ogg
-data/podcasts/*.flac
-data/podcasts/*.webm
+# Podcast audio files (large binaries - keep .gitkeep only).
+# Community-scoped layout: data/{community}/podcasts/
+data/*/podcasts/*.mp3
+data/*/podcasts/*.wav
+data/*/podcasts/*.m4a
+data/*/podcasts/*.ogg
+data/*/podcasts/*.flac
+data/*/podcasts/*.webm
 
 # Local diarized transcripts (regenerable ingestion input, not source)
-data/podcasts/transcripts/
+data/*/podcasts/transcripts/
 
 # LangGraph checkpoints (local persistence)
 data/checkpoints/

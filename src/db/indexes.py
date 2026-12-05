@@ -25,6 +25,8 @@ from constants import (
     COLLECTION_AGENT_MEMORIES,
     COLLECTION_DISCUSSIONS,
     COLLECTION_MESSAGES,
+    COLLECTION_PODCAST_JOBS,
+    COLLECTION_PODCASTS,
     COLLECTION_RAG_CHUNKS,
     COLLECTION_RAG_QUERY_QUOTA,
     DEFAULT_EMBEDDING_DIMENSION,
@@ -35,7 +37,7 @@ from constants import (
     RAG_VECTOR_INDEX_NAME_LEGACY,
     SCHEMA_VERSION_FIELD,
 )
-from custom_types.field_keys import AgentMemoryKeys, DbFieldKeys, RAGChunkKeys, RAGQueryQuotaKeys
+from custom_types.field_keys import AgentMemoryKeys, DbFieldKeys, PodcastCatalogKeys, PodcastJobKeys, RAGChunkKeys, RAGQueryQuotaKeys
 
 # Legacy on-disk text index that no longer has a queryer in the codebase.
 # Kept here so ensure_indexes() can drop it idempotently from existing
@@ -406,6 +408,27 @@ INDEXES = {
 INDEXES[COLLECTION_RAG_QUERY_QUOTA] = [
     {"keys": [(RAGQueryQuotaKeys.KEY_ID, ASCENDING), (RAGQueryQuotaKeys.DAY, ASCENDING)], "unique": True},
     {"keys": [(RAGQueryQuotaKeys.EXPIRES_AT, ASCENDING)], "expireAfterSeconds": 0},
+]
+
+# Podcast catalog — the source of truth for which shows exist (PODCAST_REGISTRY
+# only seeds it). The unique slug index is the real guard behind the idempotent
+# upsert: two concurrent onboarding requests for the same show must not create
+# two rows. The (status, topics) index serves the two sweeps that scale with the
+# catalog: the feed poller listing ingestible shows, and the discovery/approval
+# queue listing PENDING shows for a topic.
+INDEXES[COLLECTION_PODCASTS] = [
+    {"keys": [(PodcastCatalogKeys.SLUG, ASCENDING)], "unique": True},
+    {"keys": [(PodcastCatalogKeys.STATUS, ASCENDING), (PodcastCatalogKeys.TOPICS, ASCENDING)]},
+]
+
+# Episode transcribe-and-ingest queue. The unique (podcast_slug, source_id)
+# index is what actually prevents an episode being transcribed twice — the
+# enqueue existence check is only the quiet path. (status, created_at) serves
+# the worker's oldest-queued-first claim.
+INDEXES[COLLECTION_PODCAST_JOBS] = [
+    {"keys": [(PodcastJobKeys.PODCAST_SLUG, ASCENDING), (PodcastJobKeys.SOURCE_ID, ASCENDING)], "unique": True},
+    {"keys": [(PodcastJobKeys.STATUS, ASCENDING), (PodcastJobKeys.CREATED_AT, ASCENDING)]},
+    {"keys": [(PodcastJobKeys.JOB_ID, ASCENDING)], "unique": True},
 ]
 
 

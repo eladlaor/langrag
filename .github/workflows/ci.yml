@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Several unit suites (agent memory, repositories) talk to a real MongoDB;
+    # Atlas Local matches the docker-compose image and includes vector search.
+    services:
+      mongodb:
+        image: mongodb/mongodb-atlas-local:8.2
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "/usr/local/bin/runner healthcheck"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 20
+          --health-start-period 60s
+    env:
+      MONGODB_URI: mongodb://localhost:27017/?directConnection=true
+      MONGODB_DATABASE: langrag_test
+      RAG_API_KEY_PEPPER: test-pepper-do-not-use-in-prod
+    steps:
+      - uses: actions/checkout@v4
+      # Python 3.11 matches the Dockerfile; python-olm ships manylinux wheels for
+      # it, so no libolm system package is needed.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Unit tests
+        run: uv run pytest tests/unit -q

@@ -156,6 +156,9 @@ def create_ranker_state_from_single_chat(parent_state: dict[str, Any]) -> Discus
         RankerKeys.SUMMARY_FORMAT: parent_state[SingleChatKeys.SUMMARY_FORMAT],
         # Top-K configuration
         RankerKeys.TOP_K_DISCUSSIONS: parent_state.get(SingleChatKeys.TOP_K_DISCUSSIONS),
+        # MMR diversity configuration (None = RANKING_* server default)
+        RankerKeys.ENABLE_MMR_DIVERSITY: parent_state.get(SingleChatKeys.ENABLE_MMR_DIVERSITY),
+        RankerKeys.MMR_LAMBDA: parent_state.get(SingleChatKeys.MMR_LAMBDA),
         # Anti-repetition configuration
         RankerKeys.PREVIOUS_NEWSLETTERS_TO_CONSIDER: parent_state.get(SingleChatKeys.PREVIOUS_NEWSLETTERS_TO_CONSIDER, settings.ranking.default_previous_newsletters_to_consider),
         RankerKeys.DATA_SOURCE_NAME: parent_state.get(SingleChatKeys.DATA_SOURCE_NAME),

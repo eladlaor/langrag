@@ -128,6 +128,10 @@ class SingleChatState(TypedDict):
     # === Anti-Repetition Configuration ===
     previous_newsletters_to_consider: int | None  # Max previous newsletters to check (default: 5, 0 disables)
 
+    # === MMR Diversity Configuration (None = RANKING_* server default) ===
+    enable_mmr_diversity: bool | None
+    mmr_lambda: float | None
+
     # === Progress Tracking (Optional - for SSE streaming) ===
     progress_thread_id: str | None  # Thread ID for looking up progress queue from registry
 
@@ -137,7 +141,7 @@ class SingleChatState(TypedDict):
 # ============================================================================
 
 
-def create_single_chat_state(*, chat_name: str, data_source_name: str, start_date: str, end_date: str, output_dir: str, summary_format: str, desired_language: str = DEFAULT_LANGUAGE, force_refresh_all: bool = False, top_k_discussions: int | None = None, previous_newsletters_to_consider: int | None = 5, progress_thread_id: str | None = None, enable_image_extraction: bool | None = None, **kwargs) -> SingleChatState:
+def create_single_chat_state(*, chat_name: str, data_source_name: str, start_date: str, end_date: str, output_dir: str, summary_format: str, desired_language: str = DEFAULT_LANGUAGE, force_refresh_all: bool = False, top_k_discussions: int | None = None, previous_newsletters_to_consider: int | None = 5, progress_thread_id: str | None = None, enable_image_extraction: bool | None = None, enable_mmr_diversity: bool | None = None, mmr_lambda: float | None = None, **kwargs) -> SingleChatState:
     """
     Factory function for creating SingleChatState with sensible defaults.
 
@@ -156,6 +160,8 @@ def create_single_chat_state(*, chat_name: str, data_source_name: str, start_dat
         top_k_discussions: Number of discussions to feature (default: uses config)
         previous_newsletters_to_consider: Max previous newsletters for anti-repetition (default: 5)
         progress_thread_id: Thread ID for SSE progress tracking
+        enable_mmr_diversity: Per-request MMR toggle (None = RANKING_ENABLE_MMR_DIVERSITY)
+        mmr_lambda: Per-request MMR weight (None = RANKING_MMR_LAMBDA)
         **kwargs: Override any specific refresh flag (e.g., force_refresh_extraction=True)
 
     Returns:
@@ -252,6 +258,8 @@ def create_single_chat_state(*, chat_name: str, data_source_name: str, start_dat
         # === Configuration ===
         "top_k_discussions": top_k_discussions,
         "previous_newsletters_to_consider": previous_newsletters_to_consider,
+        "enable_mmr_diversity": enable_mmr_diversity,
+        "mmr_lambda": mmr_lambda,
         # === Progress Tracking ===
         "progress_thread_id": progress_thread_id,
     }

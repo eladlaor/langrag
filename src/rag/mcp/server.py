@@ -24,6 +24,7 @@ stdio transport delegates auth to the user's local Claude Code config.
 
 import argparse
 import logging
+import os
 import sys
 import uuid
 
@@ -32,6 +33,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from config import get_settings
 from constants import (
+    ENV_PORT,
+    MCP_HTTP_DEFAULT_PORT,
     MCP_PROMPT_ASK_PODCASTS,
     MCP_RESOURCE_ANSWER_GUIDE_URI,
     MCP_SESSION_ID_PREFIX,
@@ -43,7 +46,6 @@ from constants import (
     MCP_TRACE_USER,
 )
 from rag.mcp.auth_context import (
-    ConsumerKeyAuthMiddleware,
     authorize_current_tool,
     mark_http_transport_active,
     touch_current_consumer_last_used,
@@ -268,6 +270,17 @@ def build_server(public_mode: bool | None = None) -> FastMCP:
     return server
 
 
+def resolve_default_http_port() -> int:
+    """HTTP port default: $PORT when set (Cloud Run injects it), else 8765."""
+    raw = os.environ.get(ENV_PORT, "").strip()
+    if not raw:
+        return MCP_HTTP_DEFAULT_PORT
+    try:
+        return int(raw)
+    except ValueError as e:
+        raise ValueError(f"resolve_default_http_port: ${ENV_PORT}={raw!r} is not an integer") from e
+
+
 def main() -> int:
     """Entry point. Defaults to stdio transport; pass --transport http to run the Streamable HTTP server."""
     logging.basicConfig(
@@ -284,7 +297,7 @@ def main() -> int:
         help="Transport mode. stdio for local subagents; http (Streamable HTTP) for mcp.langrag.ai.",
     )
     parser.add_argument("--host", default="0.0.0.0", help="HTTP bind host (http transport only)")
-    parser.add_argument("--port", type=int, default=8765, help="HTTP bind port (http transport only)")
+    parser.add_argument("--port", type=int, default=resolve_default_http_port(), help="HTTP bind port (http transport only; defaults to $PORT, else 8765)")
     args = parser.parse_args()
 
     settings = get_settings().rag
@@ -325,20 +338,12 @@ def main() -> int:
 
 
 def _run_streamable_http_with_auth(server: FastMCP, *, host: str, port: int) -> None:
-    """Run the Streamable HTTP transport with the consumer-key auth middleware attached.
+    """Serve the Streamable HTTP app (health + auth + origin guard) with uvicorn.
 
-    FastMCP's `run(transport="streamable-http")` builds the Starlette app
-    internally with no hook to add middleware, so we build the app ourselves,
-    wrap it with ConsumerKeyAuthMiddleware (which authenticates the bearer and
-    sets the per-request key-record context the tool wrappers enforce scope
-    against), and serve it with uvicorn. The app's own lifespan runs the
-    StreamableHTTPSessionManager, so uvicorn's lifespan handling covers it.
-
-    Stateless mode: each POST /mcp is authenticated and served independently,
-    with no server-side session tracking. This matches our synthesized per-call
-    Langfuse session ids and means the auth context is set fresh on the exact
-    request whose tool call it authorizes (no cross-request context propagation
-    to reason about, unlike the retired SSE transport's GET/POST split).
+    FastMCP's `run(transport="streamable-http")` offers no middleware hook, so
+    the app is assembled in rag.mcp.http_app (stateless mode: each POST /mcp is
+    authenticated and served on its own, so the auth context is set fresh on the
+    exact request whose tool call it authorizes).
 
     Flags the HTTP transport active so the scope gate fails CLOSED: a tool call
     that reaches execution with no resolvable key record is rejected, never
@@ -346,11 +351,10 @@ def _run_streamable_http_with_auth(server: FastMCP, *, host: str, port: int) -> 
     """
     import uvicorn
 
-    mark_http_transport_active()
+    from rag.mcp.http_app import build_http_app
 
-    server.settings.stateless_http = True
-    starlette_app = server.streamable_http_app()
-    starlette_app.add_middleware(ConsumerKeyAuthMiddleware)
+    mark_http_transport_active()
+    starlette_app = build_http_app(server)
 
     config = uvicorn.Config(starlette_app, host=host, port=port, log_level="info")
     uvicorn.Server(config).run()

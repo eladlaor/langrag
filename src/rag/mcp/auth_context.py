@@ -53,6 +53,7 @@ from api.client_ip import resolve_client_ip
 from config import get_settings
 from constants import (
     HTTP_STATUS_UNAUTHORIZED,
+    MCP_ROUTE_HEALTH,
     RAG_ANON_IP_HASH_LEN,
     RAG_ANON_KEY_ID_PREFIX,
     RAG_ANON_OWNER,
@@ -340,7 +341,8 @@ class ConsumerKeyAuthMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
+        # /health is a keep-warm liveness probe: no bearer, no DB lookup.
+        if scope["type"] != "http" or scope["path"] == MCP_ROUTE_HEALTH:
             await self.app(scope, receive, send)
             return
 

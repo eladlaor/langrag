@@ -24,6 +24,39 @@ from config import load_environment
 
 load_environment()
 
+# Enabling Datadog LLM Observability before the modules it instruments are
+# imported. Gated on DD_API_KEY: Datadog is optional infrastructure, so an unset
+# key is a no-op rather than a startup failure (contrast the LLM provider keys,
+# which fail-fast in the lifespan below because the pipeline cannot run without
+# them). Imported lazily inside the branch so ddtrace is not required to boot.
+from constants import (
+    DD_LLMOBS_ML_APP_DEFAULT,
+    DD_SITE_DEFAULT,
+    ENV_DD_API_KEY,
+    ENV_DD_LLMOBS_ML_APP,
+    ENV_DD_SITE,
+)
+
+_dd_api_key = os.getenv(ENV_DD_API_KEY)
+if _dd_api_key:
+    # ImportError is tolerated on purpose: the key being configured must not
+    # make the app un-bootable on an image where ddtrace was not installed
+    # (it is an optional extra). Tracing silently not starting is the correct
+    # degradation for observability; refusing to serve traffic is not. This is
+    # NOT the fail-fast case — nothing about the pipeline depends on Datadog.
+    try:
+        from ddtrace.llmobs import LLMObs
+
+        LLMObs.enable(
+            ml_app=os.getenv(ENV_DD_LLMOBS_ML_APP, DD_LLMOBS_ML_APP_DEFAULT),
+            api_key=_dd_api_key,
+            site=os.getenv(ENV_DD_SITE, DD_SITE_DEFAULT),
+            agentless_enabled=True,
+        )
+    except ImportError:
+        # Logging is not configured yet at this point in the import order.
+        print(f"{ENV_DD_API_KEY} is set but ddtrace is not installed; LLM Observability disabled.")
+
 # Initializing logging EARLY (before other imports)
 from observability.app import setup_logging, get_logger
 
@@ -86,10 +119,7 @@ async def lifespan(app: FastAPI):
 
     _login_settings = _get_settings().login
     if _login_settings.enabled and not _login_settings.session_key:
-        raise RuntimeError(
-            f"Login gate is enabled but {ENV_LOGIN_SESSION_KEY} is missing. "
-            f"Set it in the environment (or set LANGRAG_LOGIN_ENABLED=false to disable the gate) before starting the service."
-        )
+        raise RuntimeError(f"Login gate is enabled but {ENV_LOGIN_SESSION_KEY} is missing. Set it in the environment (or set LANGRAG_LOGIN_ENABLED=false to disable the gate) before starting the service.")
 
     # Fail-fast on a misconfigured Google OAuth surface. When Google sign-in is
     # enabled, the OAuth client id/secret/redirect plus the secret signing the
@@ -114,10 +144,7 @@ async def lifespan(app: FastAPI):
         if not _settings.signup.oauth_state_secret:
             _google_missing.append(ENV_SIGNUP_OAUTH_STATE_SECRET)
         if _google_missing:
-            raise RuntimeError(
-                f"Google sign-in is enabled but required secrets are missing: {_google_missing}. "
-                f"Set them in the environment (or set LANGRAG_GOOGLE_ENABLED=false to disable Google sign-in) before starting the service."
-            )
+            raise RuntimeError(f"Google sign-in is enabled but required secrets are missing: {_google_missing}. Set them in the environment (or set LANGRAG_GOOGLE_ENABLED=false to disable Google sign-in) before starting the service.")
         from api.google_oauth import register_google
 
         register_google(_settings)
@@ -140,7 +167,7 @@ async def lifespan(app: FastAPI):
         from db.repositories.podcasts import PodcastsRepository
 
         logger.info("Seeding podcast catalog...")
-        await PodcastsRepository(db).seed_langtalks()
+        await PodcastsRepository(db).seed_from_registry()
         logger.info("MongoDB initialization complete")
     except Exception as e:
         logger.error(f"MongoDB initialization failed: {e}")
@@ -154,6 +181,25 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Newsletter scheduler failed to start: {e}")
 
+    # Start podcast feed poller (no-op unless RAG_FEED_POLLING_ENABLED). Same
+    # warn-and-continue posture as the scheduler above: keeping the corpus
+    # current is a background concern, not a reason to refuse to serve.
+    try:
+        from scheduler.feed_poller import start_feed_poller
+
+        await start_feed_poller()
+    except Exception as e:
+        logger.warning(f"Podcast feed poller failed to start: {e}")
+
+    # Start the episode transcribe-and-ingest worker (no-op unless
+    # RAG_PODCAST_WORKER_ENABLED).
+    try:
+        from background_jobs.podcast_worker import start_podcast_worker
+
+        await start_podcast_worker()
+    except Exception as e:
+        logger.warning(f"Podcast worker failed to start: {e}")
+
     yield
 
     # Shutdown
@@ -164,6 +210,20 @@ async def lifespan(app: FastAPI):
         await stop_scheduler()
     except Exception as e:
         logger.warning(f"Error stopping newsletter scheduler: {e}")
+
+    try:
+        from scheduler.feed_poller import stop_feed_poller
+
+        await stop_feed_poller()
+    except Exception as e:
+        logger.warning(f"Error stopping podcast feed poller: {e}")
+
+    try:
+        from background_jobs.podcast_worker import stop_podcast_worker
+
+        await stop_podcast_worker()
+    except Exception as e:
+        logger.warning(f"Error stopping podcast worker: {e}")
 
     try:
         from graphs.checkpointer import close_checkpointer

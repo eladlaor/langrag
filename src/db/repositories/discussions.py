@@ -271,6 +271,42 @@ class DiscussionsRepository(BaseRepository):
             projection=self._EXCLUDE_EMBEDDING_PROJECTION,
         )
 
+    async def list_for_rag_ingestion(
+        self,
+        data_source_name: str | None = None,
+        limit: int = 50,
+        start_timestamp_ms: int | None = None,
+        end_timestamp_ms: int | None = None,
+        min_ranking_score: float = 0.0,
+    ) -> list[dict[str, Any]]:
+        """List discussions for RAG chat ingestion, newest first.
+
+        Filters by community, first-message timestamp range (millisecond
+        epoch, inclusive), and a ranking-score floor so low-signal
+        discussions can be excluded from the corpus.
+        """
+        query: dict[str, Any] = {}
+        if data_source_name:
+            query[DbFieldKeys.DATA_SOURCE_NAME] = data_source_name
+
+        timestamp_range: dict[str, int] = {}
+        if start_timestamp_ms is not None:
+            timestamp_range["$gte"] = start_timestamp_ms
+        if end_timestamp_ms is not None:
+            timestamp_range["$lte"] = end_timestamp_ms
+        if timestamp_range:
+            query[DiscussionKeys.FIRST_MESSAGE_TIMESTAMP] = timestamp_range
+
+        if min_ranking_score > 0:
+            query[DbFieldKeys.RANKING_SCORE] = {"$gte": min_ranking_score}
+
+        return await self.find_many(
+            query,
+            sort=[(DiscussionKeys.FIRST_MESSAGE_TIMESTAMP, -1)],
+            limit=limit,
+            projection=self._EXCLUDE_EMBEDDING_PROJECTION,
+        )
+
     async def update_ranking(
         self,
         discussion_id: str,

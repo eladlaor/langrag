@@ -12,12 +12,12 @@
       "name": "langrag-podcasts",
       "source": "./plugins/langrag-podcasts",
       "description": "Chat with the LangTalks podcasts: date-aware semantic search over episode transcripts via the public langrag.ai MCP server. Includes a podcast-expert subagent and a setup skill.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": {
         "name": "Elad Laor",
         "url": "https://github.com/eladlaor"
       },
-      "homepage": "https://langrag.ai/podcasts",
+      "homepage": "https://github.com/eladlaor/langrag",
       "keywords": ["podcasts", "rag", "mcp", "langtalks", "search"]
     }
   ]

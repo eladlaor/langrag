@@ -1,0 +1,44 @@
+# syntax=docker/dockerfile:1
+# Slim image for the standalone public podcast MCP server (Cloud Run target).
+#
+# Installs ONLY the `mcp-server` dependency group from uv.lock (no LangChain,
+# LangGraph, matrix-nio, pandas, ...), runs as non-root, listens on $PORT
+# (Cloud Run injects it; defaults to 8765) and serves the Streamable HTTP
+# transport at /mcp plus GET /health.
+#
+# Build:  docker build -f Dockerfile.mcp --platform linux/amd64 -t langrag-mcp .
+
+ARG PYTHON_IMAGE=python:3.11-slim
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.0
+
+FROM ${UV_IMAGE} AS uv
+
+FROM ${PYTHON_IMAGE} AS builder
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy
+WORKDIR /build
+COPY pyproject.toml uv.lock ./
+# --frozen: fail the build if uv.lock is out of sync with pyproject.toml.
+RUN uv export --frozen --only-group mcp-server --no-emit-project --no-hashes -o requirements.mcp.txt \
+    && uv venv --python /usr/local/bin/python3.11 /opt/venv \
+    && VIRTUAL_ENV=/opt/venv uv pip install --no-cache --compile-bytecode -r requirements.mcp.txt
+COPY src/ /app/src/
+RUN /opt/venv/bin/python -m compileall -q /app/src
+
+FROM ${PYTHON_IMAGE}
+ARG APP_UID=10001
+RUN groupadd --system --gid ${APP_UID} mcp \
+    && useradd --system --uid ${APP_UID} --gid mcp --no-create-home --shell /usr/sbin/nologin mcp
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder --chown=root:root /app/src /app/src
+WORKDIR /app/src
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONPATH=/app/src \
+    PYTHONUNBUFFERED=1 \
+    PORT=8765 \
+    LANGFUSE_ENABLED=false \
+    RAG_MCP_PUBLIC_MODE=true
+USER mcp
+EXPOSE 8765
+CMD ["python", "-m", "rag.mcp.server", "--transport", "http"]

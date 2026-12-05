@@ -90,9 +90,14 @@ Start the services and run a test extraction:
 ```bash
 docker compose up -d
 
+# API routes are login-gated: authenticate with the internal key from .env
+# (LANGRAG_LOGIN_INTERNAL_API_KEY), or run with LANGRAG_LOGIN_ENABLED=false locally
+INTERNAL_KEY=$(grep '^LANGRAG_LOGIN_INTERNAL_API_KEY=' .env | tail -1 | cut -d= -f2-)
+
 # Test with a single chat
 curl -X POST "http://localhost:8000/api/generate_periodic_newsletter" \
   -H "Content-Type: application/json" \
+  -H "X-Internal-Key: $INTERNAL_KEY" \
   -d '{
     "start_date": "2025-01-01",
     "end_date": "2025-01-07",

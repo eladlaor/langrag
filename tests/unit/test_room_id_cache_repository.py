@@ -7,6 +7,7 @@ They are skipped automatically when MongoDB is unavailable.
 """
 
 import pytest
+import pytest_asyncio
 from datetime import datetime
 
 from db.connection import get_database
@@ -41,6 +42,21 @@ requires_mongodb = pytest.mark.skipif(
     not _mongodb_available(),
     reason="MongoDB not available (Docker not running)"
 )
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def _fresh_connection_per_event_loop():
+    """Drop the cached client so each test's event loop gets its own.
+
+    pytest-asyncio gives every test a fresh loop, and an AsyncMongoClient is
+    bound to the loop it was created on.
+    """
+    import db.connection as conn_mod
+
+    conn_mod._client = None
+    conn_mod._database = None
+    yield
+    await conn_mod.close_connection()
 
 
 @requires_mongodb

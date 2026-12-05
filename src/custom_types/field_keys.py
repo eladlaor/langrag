@@ -361,6 +361,13 @@ class RAGChunkMetadataKeys:
     DISCUSSION_IDS = "discussion_ids"
     # Attached at retrieval time by the $lookup expansion, not stored.
     PARENT_MESSAGES = "parent_messages"
+    # Transcript chunks (podcasts) only: the chunk's span within the episode
+    # audio, in seconds, written at ingest by TranscriptChunker. Surfaced to the
+    # LLM and to citations as HH:MM:SS so an answer can point at the moment it
+    # came from. Absent on non-transcript chunks (newsletters, chat messages).
+    TIMESTAMP_START = "timestamp_start"
+    TIMESTAMP_END = "timestamp_end"
+    SPEAKERS = "speakers"
 
 
 class RAGConversationKeys:
@@ -432,6 +439,77 @@ class PodcastCatalogKeys:
     TITLE = "title"
     DESCRIPTION = "description"
     ACTIVE = "active"
+    CREATED_AT = "created_at"
+    # --- Onboarding + discovery (the catalog is the source of truth for shows;
+    # PODCAST_REGISTRY only seeds it) ---
+    # Public RSS feed carrying the episode enclosures. Required to ingest a show:
+    # a row without one can be catalogued but never fetched.
+    FEED_URL = "feed_url"
+    # BCP-47 primary subtag of the spoken content (e.g. "he", "en").
+    LANGUAGE = "language"
+    # The URL a user actually pasted (Spotify/Apple/web). Kept alongside FEED_URL
+    # because it is what the show is publicly known by and what player deep links
+    # are built from; FEED_URL is the machine-resolved feed behind it.
+    SOURCE_URL = "source_url"
+    # Free-form topic tags a show was catalogued under (e.g. ["ai"]). Topics are
+    # data, never constants — the platform is topic-agnostic by design.
+    TOPICS = "topics"
+    # PodcastStatus member. Gates ingestion: nothing is transcribed until a show
+    # leaves PENDING, which bounds the cost of automated discovery.
+    STATUS = "status"
+    # PodcastSourceOrigin member: how the show entered the catalog.
+    ORIGIN = "origin"
+    # Publish date of the newest episode seen on the feed, so the poller can skip
+    # feeds with nothing new. None until the first successful sync.
+    LAST_EPISODE_SEEN_AT = "last_episode_seen_at"
+    # Identity that submitted/approved the show; None for registry-seeded rows.
+    ADDED_BY = "added_by"
+
+
+class PodcastJobKeys:
+    """Keys for episode transcribe-and-ingest jobs in `podcast_jobs`.
+
+    One document per episode. (podcast_slug, source_id) is unique: re-queuing a
+    show must not create a second job for audio already queued or ingested.
+    """
+
+    JOB_ID = "job_id"
+    PODCAST_SLUG = "podcast_slug"
+    # Audio path handed to PodcastSource.extract(); the episode's identity here.
+    SOURCE_ID = "source_id"
+    STATUS = "status"
+    # Populated on COMPLETED so a caller can see the work actually landed.
+    CHUNKS_STORED = "chunks_stored"
+    # Failure reason, kept on the row rather than only in logs so the API can
+    # explain why an episode never became queryable.
+    ERROR = "error"
+    ATTEMPTS = "attempts"
+    CREATED_AT = "created_at"
+    UPDATED_AT = "updated_at"
+    STARTED_AT = "started_at"
+    COMPLETED_AT = "completed_at"
+
+
+class TopicSubscriptionKeys:
+    """Keys for standing discovery subscriptions in `topic_subscriptions`.
+
+    One row per topic the platform is accumulating knowledge on. Discovery
+    sweeps each subscription against podcast indexes and files what it finds as
+    PENDING catalog rows — never ingesting anything until a human approves.
+    """
+
+    TOPIC = "topic"
+    # Extra search phrasings for the same topic ("agentic AI", "LLM"), since one
+    # index query rarely surfaces a whole field.
+    QUERIES = "queries"
+    # BCP-47 primary subtags to keep; empty means every language, which is the
+    # point of worldwide discovery.
+    LANGUAGES = "languages"
+    ENABLED = "enabled"
+    # Cap on candidates filed per sweep, so one sweep cannot flood the approval
+    # queue with hundreds of rows.
+    MAX_CANDIDATES_PER_SWEEP = "max_candidates_per_sweep"
+    LAST_SWEPT_AT = "last_swept_at"
     CREATED_AT = "created_at"
 
 

@@ -33,7 +33,6 @@ from constants import (
     RAG_TRACE_META_DATE_START,
 )
 from observability.llm.langfuse_client import get_langfuse_client, is_langfuse_enabled
-from rag.evaluation.runtime.scorer import score_response
 from rag.evaluation.runtime.se_shadow import shadow_score_se
 
 logger = logging.getLogger(__name__)
@@ -97,6 +96,17 @@ def create_rag_trace(
             extra={"event": "rag_trace_create_failed", "function": "create_rag_trace", "trace_name": str(name), "error": str(e)},
         )
         return None, None
+
+
+async def score_response(**kwargs: Any) -> dict[str, Any] | None:
+    """Lazy proxy to runtime.scorer.score_response.
+
+    The scorer pulls the LLM judge (langchain_openai); importing it eagerly put
+    that on the MCP server's cold-start path although online eval is off there.
+    """
+    from rag.evaluation.runtime.scorer import score_response as _score_response
+
+    return await _score_response(**kwargs)
 
 
 def schedule_rag_online_eval(

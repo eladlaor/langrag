@@ -356,6 +356,8 @@ async def dispatch_chats(state: ParallelOrchestratorState, config: RunnableConfi
             desired_language=state[OrchestratorKeys.DESIRED_LANGUAGE_FOR_SUMMARY],
             top_k_discussions=state.get(OrchestratorKeys.TOP_K_DISCUSSIONS),
             previous_newsletters_to_consider=state.get(OrchestratorKeys.PREVIOUS_NEWSLETTERS_TO_CONSIDER, 5),
+            enable_mmr_diversity=state.get(OrchestratorKeys.ENABLE_MMR_DIVERSITY),
+            mmr_lambda=state.get(OrchestratorKeys.MMR_LAMBDA),
             progress_thread_id=state.get(OrchestratorKeys.PROGRESS_THREAD_ID),
             # Worker isolation (per-worker Matrix store copy)
             worker_store_path=worker_store_path,
@@ -1125,3 +1127,9 @@ async def get_parallel_orchestrator_graph():
         _compiled_graph = build_parallel_orchestrator_graph(checkpointer=checkpointer)
 
     return _compiled_graph
+
+
+# Checkpointer-less compile referenced by langgraph.json for `langgraph dev` /
+# LangGraph Studio, which injects its own persistence. Production code paths
+# must keep using get_parallel_orchestrator_graph().
+parallel_orchestrator_graph = build_parallel_orchestrator_graph()

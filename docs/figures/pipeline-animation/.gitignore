@@ -2,4 +2,9 @@ node_modules/
 dist/
 output/frames/
 output/*.mp4
+# Rendered frame sequences (~100MB per render) and intermediate GIFs.
+# The published GIF lives at docs/figures/pipeline_overview/pipeline_overview.gif.
+output/project/
+output/*.gif
+output/*.webp
 .DS_Store

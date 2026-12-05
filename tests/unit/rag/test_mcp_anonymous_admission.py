@@ -40,7 +40,12 @@ def _reset(monkeypatch):
 
 
 class _FakeQuotaRepo:
-    """Records (key, limit) calls; per-key allow/deny is scripted via deny_keys."""
+    """Records (key, limit) calls; per-key allow/deny is scripted via deny_keys.
+
+    The per-IP daily-quota branch now calls check_and_increment_key_with_remaining
+    (to surface the soft-warning countdown); the rate-limit reserve and the global
+    breaker still call check_and_increment_key. Both variants share deny_keys.
+    """
 
     def __init__(self, deny_keys: set[str] | None = None):
         self.calls: list[tuple[str, int]] = []
@@ -49,6 +54,11 @@ class _FakeQuotaRepo:
     async def check_and_increment_key(self, key_id: str, *, limit: int) -> bool:
         self.calls.append((key_id, limit))
         return key_id not in self.deny_keys
+
+    async def check_and_increment_key_with_remaining(self, key_id: str, *, limit: int) -> tuple[bool, int]:
+        self.calls.append((key_id, limit))
+        within = key_id not in self.deny_keys
+        return within, (limit - 1 if within else 0)
 
 
 # ---- enforce_anonymous_admission ------------------------------------------------
@@ -61,10 +71,42 @@ async def test_admits_and_consumes_ip_then_global(monkeypatch):
     from config import get_settings
 
     rag = get_settings().rag
+    # Per-IP branch uses the _with_remaining variant; global breaker unchanged.
     assert repo.calls == [
         ("anon:abc123", rag.mcp_anon_max_queries_per_ip_per_day),
         (RAG_GLOBAL_ANON_QUOTA_KEY_ID, rag.mcp_anon_global_daily_max),
     ]
+
+
+async def test_admission_returns_remaining_from_ip_branch(monkeypatch):
+    monkeypatch.setenv("RAG_MCP_ANON_MAX_QUERIES_PER_IP_PER_DAY", "3")
+    from config import get_settings
+
+    get_settings.cache_clear()
+    admission._reset_for_tests()
+
+    repo = _FakeQuotaRepo()
+    # limit=3 -> the _FakeQuotaRepo returns remaining == limit-1 on an admit.
+    remaining = await enforce_anonymous_admission("anon:rem", quota_repo=repo)
+    assert remaining == 2
+
+
+async def test_daily_quota_reject_copy_no_money(monkeypatch):
+    from config import get_settings
+
+    rag = get_settings().rag
+    url = rag.podcast_consumer_verify_base_url
+
+    repo = _FakeQuotaRepo(deny_keys={"anon:over"})
+    with pytest.raises(QueryAdmissionError) as exc:
+        await enforce_anonymous_admission("anon:over", quota_repo=repo)
+
+    assert exc.value.reason == ADMISSION_REASON_DAILY_QUOTA
+    message = str(exc.value)
+    assert "keyless limit" in message
+    assert url in message
+    for banned in ("free question", "free query", "free tier", "paid", "$", "charge"):
+        assert banned not in message, f"reject copy must not contain {banned!r}"
 
 
 async def test_anon_rate_limit_trips_first(monkeypatch):
@@ -193,3 +235,58 @@ async def test_anonymous_rejection_stops_before_retrieval(_patched_tools, monkey
     assert "__retrieved__" not in _patched_tools
     p_reject.assert_called_once()
     assert p_reject.call_args.kwargs["key_id"] == "anon:abc123"
+
+
+# ---- keyless soft-warning on the last keyless query ------------------------------
+
+
+async def test_soft_warning_present_on_last_keyless_query(_patched_tools, monkeypatch):
+    monkeypatch.setattr(mcp_tools, "resolve_current_key_id", lambda: "anon:abc123")
+    # remaining == 0 -> this was the last keyless query today.
+    monkeypatch.setattr(mcp_tools, "enforce_anonymous_admission", AsyncMock(return_value=0))
+    monkeypatch.setattr(mcp_tools, "check_global_embed_breaker", AsyncMock())
+
+    result = await mcp_tools.search_podcasts(query="q")
+
+    assert "keyless_notice" in result
+    from config import get_settings
+
+    url = get_settings().rag.podcast_consumer_verify_base_url
+    notice = result["keyless_notice"]
+    assert url in notice
+    for banned in ("free question", "free query", "free tier", "paid", "$", "charge"):
+        assert banned not in notice, f"keyless_notice must not contain {banned!r}"
+
+
+async def test_no_soft_warning_when_queries_remain(_patched_tools, monkeypatch):
+    monkeypatch.setattr(mcp_tools, "resolve_current_key_id", lambda: "anon:abc123")
+    monkeypatch.setattr(mcp_tools, "enforce_anonymous_admission", AsyncMock(return_value=2))
+    monkeypatch.setattr(mcp_tools, "check_global_embed_breaker", AsyncMock())
+
+    result = await mcp_tools.search_podcasts(query="q")
+    assert "keyless_notice" not in result
+
+
+async def test_no_soft_warning_when_flag_disabled(_patched_tools, monkeypatch):
+    monkeypatch.setenv("RAG_MCP_ANON_SOFT_WARNING_ENABLED", "false")
+    from config import get_settings
+
+    get_settings.cache_clear()
+
+    monkeypatch.setattr(mcp_tools, "resolve_current_key_id", lambda: "anon:abc123")
+    monkeypatch.setattr(mcp_tools, "enforce_anonymous_admission", AsyncMock(return_value=0))
+    monkeypatch.setattr(mcp_tools, "check_global_embed_breaker", AsyncMock())
+
+    result = await mcp_tools.search_podcasts(query="q")
+    assert "keyless_notice" not in result
+
+
+async def test_keyed_caller_never_gets_soft_warning(_patched_tools, monkeypatch):
+    monkeypatch.setattr(mcp_tools, "resolve_current_key_id", lambda: "consumer-1")
+    # Keyed admission returns None; no soft-warning path should trigger.
+    monkeypatch.setattr(mcp_tools, "enforce_query_admission", AsyncMock(return_value=None))
+    monkeypatch.setattr(mcp_tools, "enforce_anonymous_admission", AsyncMock(return_value=0))
+    monkeypatch.setattr(mcp_tools, "check_global_embed_breaker", AsyncMock())
+
+    result = await mcp_tools.search_podcasts(query="q")
+    assert "keyless_notice" not in result

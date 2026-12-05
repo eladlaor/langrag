@@ -12,8 +12,9 @@ description: |
 
 The plugin connects to the public MCP server at `https://mcp.langrag.ai/mcp`
 (Streamable HTTP). **No API key is required**: keyless access works out of the
-box with a daily per-IP quota. An optional free API key (read from the
-`LANGRAG_MCP_API_KEY` environment variable) raises the daily limit. The
+box with a daily per-IP quota. An existing API key (read from the
+`LANGRAG_MCP_API_KEY` environment variable) raises the daily limit; new keys
+are not being issued right now, so keyless is the supported path. The
 podcast content lives on the server and is updated there when new episodes are
 released — the plugin never needs a content update.
 
@@ -25,13 +26,13 @@ Nothing to configure. After installing the plugin:
    response lists the available podcasts with chunk counts and date coverage.
    Then try a real query via `mcp__langrag__search_podcasts`.
 
-## Optional: get an API key (higher daily limits)
+## Optional: use an existing API key (higher daily limits)
 
-Walk the user through these steps, running the local ones for them:
+The key self-service page is offline, so only users who already hold a key can
+use this path. Walk them through it, running the local steps for them:
 
-1. **Get a key.** Open https://langrag.ai/podcasts, enter an email address,
-   and click the verification link that arrives (valid for a limited time).
-   The page then shows the API key ONCE — tell the user to copy it immediately.
+1. **Have the key ready.** It was shown once at issuance; it cannot be
+   recovered or re-issued while self-service is offline.
 2. **Set the environment variable.** Append to the user's shell profile
    (ask which shell if unclear; never overwrite the file):
 
@@ -49,8 +50,8 @@ Walk the user through these steps, running the local ones for them:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| 401 / "Invalid or missing MCP API key" | A key IS set but mistyped/revoked (an unset variable falls back to keyless access, so a 401 always means a bad presented key) | Fix or unset `LANGRAG_MCP_API_KEY` and restart; if the key is lost, redo the email verification at https://langrag.ai/podcasts — re-verifying ROTATES the key (the old one stops working) |
-| Keyless quota error ("per IP") | The daily keyless per-IP budget is exhausted | Get a free key at https://langrag.ai/podcasts for the higher per-key budget, or wait for the UTC day to roll over |
+| 401 / "Invalid or missing MCP API key" | A key IS set but mistyped/revoked (an unset variable falls back to keyless access, so a 401 always means a bad presented key) | Fix `LANGRAG_MCP_API_KEY`, or unset it to fall back to keyless access, then restart |
+| Keyless quota error ("per IP") | The daily keyless per-IP budget is exhausted | Wait for the UTC day to roll over (or use an existing key, which has its own higher budget) |
 | Quota error from a tool call | The per-key daily query budget is exhausted | Wait for the UTC day to roll over; budgets are per key |
 | Rate-limit error | Too many queries per minute | Slow down; retry after a short pause |
 | Tools not listed at all | Plugin's MCP server not connected | Run `/mcp` to check the `langrag` server status; confirm the plugin is enabled in `/plugin` |

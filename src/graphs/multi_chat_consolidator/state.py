@@ -65,6 +65,10 @@ class ParallelOrchestratorState(TypedDict):
     # === Anti-Repetition Configuration ===
     previous_newsletters_to_consider: int | None  # Max previous newsletters to check (default: 5, 0 disables)
 
+    # === MMR Diversity Configuration (None = RANKING_* server default) ===
+    enable_mmr_diversity: bool | None
+    mmr_lambda: float | None
+
     # === Image Extraction Configuration ===
     enable_image_extraction: bool | None  # Extract images from messages (requires VISION_ENABLED=true)
 

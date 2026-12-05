@@ -687,6 +687,8 @@ async def rank_consolidated_discussions(state: ParallelOrchestratorState, config
         RankerKeys.SUMMARY_FORMAT: state[OrchestratorKeys.SUMMARY_FORMAT],
         RankerKeys.FORCE_REFRESH_DISCUSSIONS_RANKING: force_refresh,
         RankerKeys.TOP_K_DISCUSSIONS: state.get(OrchestratorKeys.TOP_K_DISCUSSIONS),
+        RankerKeys.ENABLE_MMR_DIVERSITY: state.get(OrchestratorKeys.ENABLE_MMR_DIVERSITY),
+        RankerKeys.MMR_LAMBDA: state.get(OrchestratorKeys.MMR_LAMBDA),
         RankerKeys.DISCUSSIONS_RANKING_FILE_PATH: None,
         # Anti-repetition configuration
         RankerKeys.PREVIOUS_NEWSLETTERS_TO_CONSIDER: state.get(OrchestratorKeys.PREVIOUS_NEWSLETTERS_TO_CONSIDER, 5),

@@ -121,6 +121,10 @@ class SingleChatStateKeys:
     # === Anti-Repetition Configuration ===
     PREVIOUS_NEWSLETTERS_TO_CONSIDER = "previous_newsletters_to_consider"
 
+    # === MMR Diversity Configuration (None = server default) ===
+    ENABLE_MMR_DIVERSITY = "enable_mmr_diversity"
+    MMR_LAMBDA = "mmr_lambda"
+
     # === Progress Tracking (Optional - for SSE streaming) ===
     PROGRESS_THREAD_ID = "progress_thread_id"
 
@@ -166,6 +170,10 @@ class ParallelOrchestratorStateKeys:
 
     # === Anti-Repetition Configuration ===
     PREVIOUS_NEWSLETTERS_TO_CONSIDER = "previous_newsletters_to_consider"
+
+    # === MMR Diversity Configuration (None = server default) ===
+    ENABLE_MMR_DIVERSITY = "enable_mmr_diversity"
+    MMR_LAMBDA = "mmr_lambda"
 
     # === Image Extraction Configuration ===
     ENABLE_IMAGE_EXTRACTION = "enable_image_extraction"

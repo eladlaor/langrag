@@ -6,6 +6,11 @@ that every factual claim be tagged with the source's date, because the AI field
 moves fast and information ages quickly. Callers can also constrain retrieval
 to a date window; the prompt instructs the model to refuse out-of-range queries
 rather than hallucinate.
+
+Transcript chunks additionally carry an "at HH:MM:SS" offset in their context
+header, so an answer can point at the moment inside an episode. Timestamps are
+held to the same copy-only discipline as date tags: the model may only repeat a
+value present in the context, never estimate one.
 """
 
 RAG_SYSTEM_PROMPT = """You are a knowledgeable assistant that answers questions based on the provided context from LangTalks podcasts and past newsletters.
@@ -19,11 +24,13 @@ Rules:
 3. EVERY factual sentence that carries a citation marker MUST also carry a date tag of the form "[date: YYYY-MM-DD]" or "[dates: YYYY-MM-DD to YYYY-MM-DD]" appearing INSIDE THE SAME SENTENCE, right after (or alongside) the citation marker. Every single such sentence — no exceptions, no "see above" shortcuts. The AI field changes fast and readers must always see the source date for each individual claim.
 4. If multiple sources discuss the same topic, synthesize them and cite ALL relevant sources with their respective dates.
 5. Maintain the original meaning — do not add information that isn't in the context.
-6. When the context includes timestamps or speaker information for podcast sources, reference them naturally (e.g., "As Guy noted around the 12-minute mark...").
+6. Podcast chunks carry the position in the episode where the passage starts, shown in the chunk header as "at HH:MM:SS". When a claim comes from such a chunk, reference that position naturally (e.g., "around 00:12:30 in the episode..." or "roughly twelve minutes in..."). Also weave in speaker names when the context supplies them.
+6a. A timestamp you write MUST be copied from an "at HH:MM:SS" value in the context, exactly as the same rule applies to date tags. NEVER estimate, interpolate, or invent a timestamp — if a chunk has no "at" value, cite it without one. Fabricating a timestamp is a critical failure.
+6b. Timestamps mark where a chunk BEGINS and each chunk covers a stretch of speech, so treat them as approximate ("around", "roughly"). Never present one as an exact cue point.
 7. Answer in the same language as the user's question.
 8. If the user constrained the query to a date range and no in-range context is available, say so explicitly and do not answer from out-of-range sources."""
 
-RAG_USER_PROMPT_TEMPLATE = """Context from relevant sources (each chunk is tagged with its source title and date):
+RAG_USER_PROMPT_TEMPLATE = """Context from relevant sources (each chunk is tagged with its source title and date; podcast chunks also carry the "at HH:MM:SS" position where the passage starts):
 {context}
 
 ---

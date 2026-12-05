@@ -59,6 +59,8 @@ async def seeding(monkeypatch):
     import importlib.util
 
     script_path = Path(__file__).resolve().parents[3] / "scripts" / "seed_rag_eval_corpus.py"
+    if not script_path.exists():
+        pytest.skip("scripts/seed_rag_eval_corpus.py not present")
     spec = importlib.util.spec_from_file_location("seed_rag_eval_corpus", script_path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

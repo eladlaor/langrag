@@ -32,7 +32,6 @@ from observability.llm.langfuse_client import flush_langfuse, get_langfuse_callb
 from observability.llm.rag_tracing import create_rag_trace, schedule_rag_online_eval
 from rag.concurrency.guard import rag_slot
 from rag.generation.grounding import find_ungrounded_date_tags, is_evidence_sufficient
-from rag.generation.rag_chain import generate_answer, refusal_for_empty_context
 from rag.mcp.auth_context import get_current_key_record, is_anonymous_key_id
 from rag.mcp.validation import MCPToolInputError, clamp_top_k, validate_date_range, validate_podcast_slug, validate_query
 from rag.observability.reject_events import emit_reject
@@ -41,6 +40,35 @@ from rag.quota.daily_quota import DailyQueryQuotaRepository
 from rag.retrieval.pipeline import RetrievalPipeline
 
 logger = logging.getLogger(__name__)
+
+# Non-blocking keyless soft-warning appended to the LAST keyless query of the day.
+# {url} is filled from rag.podcast_consumer_verify_base_url at use. Funnel wording
+# only — never implies money (the service is free on both lanes; a key just lifts
+# the per-day cap).
+KEYLESS_LAST_QUERY_NOTICE = (
+    "Heads up: this is your last keyless question for today (resets tomorrow, UTC). "
+    "A free API key from {url} raises your daily limit — the service stays free either way, "
+    "the key just lifts the cap."
+)
+
+
+async def generate_answer(query: str, context: str, conversation_history: list[dict[str, Any]], **kwargs: Any) -> str:
+    """Lazy proxy to rag_chain.generate_answer.
+
+    Only the internal rag_query tool generates; importing the chat-model stack
+    (langchain_openai, provider SDKs, langfuse decorators) at module load would
+    add that cost to every public-mode cold start, which never uses it.
+    """
+    from rag.generation.rag_chain import generate_answer as _generate_answer
+
+    return await _generate_answer(query, context, conversation_history, **kwargs)
+
+
+def refusal_for_empty_context(date_start: Any, date_end: Any) -> str:
+    """Lazy proxy to rag_chain.refusal_for_empty_context (see generate_answer)."""
+    from rag.generation.rag_chain import refusal_for_empty_context as _refusal_for_empty_context
+
+    return _refusal_for_empty_context(date_start, date_end)
 
 
 def _parse_iso_date(value: str | None, label: str) -> datetime | None:
@@ -357,14 +385,15 @@ async def search_podcasts(
         # behaviour. Anonymous (keyless) principals get their own tighter
         # admission stack; BOTH lanes then consume the shared embed breaker, so
         # total owner-paid embedding exposure stays bounded regardless of lane.
+        remaining: int | None = None
         if key_id is not None:
             if is_anonymous_key_id(key_id):
-                await enforce_anonymous_admission(key_id, quota_repo=await _get_quota_repo())
+                remaining = await enforce_anonymous_admission(key_id, quota_repo=await _get_quota_repo())
             else:
                 await enforce_query_admission(key_id, quota_repo=await _get_quota_repo())
             await check_global_embed_breaker()
 
-        return await rag_search(
+        result = await rag_search(
             query=query,
             date_start=date_start,
             date_end=date_end,
@@ -376,6 +405,14 @@ async def search_podcasts(
             user_id=user_id,
             key_id=key_id,
         )
+
+        # Keyless soft-warning: on the last keyless query of the day (remaining == 0),
+        # append a non-blocking signup nudge so the cap isn't a surprise. Keyed
+        # callers get remaining=None and never see it. Gated by a config flag.
+        if remaining == 0 and get_settings().rag.mcp_anon_soft_warning_enabled:
+            result["keyless_notice"] = KEYLESS_LAST_QUERY_NOTICE.format(url=get_settings().rag.podcast_consumer_verify_base_url)
+
+        return result
     except QueryAdmissionError as e:
         emit_reject(reason=e.reason, key_id=key_id, tool=MCP_TOOL_SEARCH_PODCASTS)
         raise
@@ -443,6 +480,7 @@ async def list_rag_sources() -> dict[str, list[dict[str, Any]]]:
     result: dict[str, list[dict[str, Any]]] = {
         str(ContentSourceType.PODCAST): [],
         str(ContentSourceType.NEWSLETTER): [],
+        str(ContentSourceType.CHAT_MESSAGE): [],
     }
 
     pipeline = [

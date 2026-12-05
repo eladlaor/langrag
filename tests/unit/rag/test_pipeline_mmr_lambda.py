@@ -51,6 +51,8 @@ def _make_pipeline(fused_chunks, settings_lambda=0.7, settings_enable=True):
         s.rag.hybrid_enabled = False
         s.rag.min_similarity_score = 0.5
         s.rag.freshness_warning_days = 0
+        s.rag.default_retrieval_window_days = 0
+        s.rag.parent_messages_per_chunk_cap = 0
         s.rag_embedding.model = "m"
         s.rag_embedding.dimensions = 3
         mock_get_settings.return_value = s
@@ -59,10 +61,28 @@ def _make_pipeline(fused_chunks, settings_lambda=0.7, settings_enable=True):
     return pipe
 
 
+class _FakeCursor:
+    async def to_list(self, length=None):
+        return []
+
+
+class _FakeCollection:
+    async def aggregate(self, pipeline):
+        # pymongo-async aggregate is a coroutine returning the cursor; the
+        # pipeline's parent-document expansion does
+        # `await (await collection.aggregate(...)).to_list()`.
+        return _FakeCursor()
+
+
+class _FakeDb:
+    def __getitem__(self, name):
+        return _FakeCollection()
+
+
 async def _run(pipe, fused_chunks, **kwargs):
     from rag.retrieval import pipeline as pipeline_mod
 
-    with patch.object(pipeline_mod, "get_database", new=AsyncMock(return_value=MagicMock())), \
+    with patch.object(pipeline_mod, "get_database", new=AsyncMock(return_value=_FakeDb())), \
          patch.object(pipeline_mod, "vector_search_chunks", new=AsyncMock(return_value=[dict(c) for c in fused_chunks])), \
          patch.object(pipeline_mod, "rerank_chunks_mmr") as mock_rerank:
         mock_rerank.side_effect = lambda chunks, query_embedding, top_k, lambda_param: chunks[:top_k]

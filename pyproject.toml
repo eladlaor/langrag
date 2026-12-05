@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "langrag"
-version = "2.0.0"
+version = "1.25.0"
 description = "Automated newsletter generation from WhatsApp group chats"
 requires-python = ">=3.11"
 dependencies = [
@@ -24,7 +24,7 @@ dependencies = [
     "langgraph-checkpoint-mongodb>=0.4.0,<0.5.0",
     "langsmith>=0.3.45",
     # Observability
-    "langfuse>=2.50.0",
+    "langfuse>=2.50.0,<3",
     "prometheus-client==0.21.0",
     # Matrix / Beeper Integration
     "matrix-nio[e2e]==0.25.2",
@@ -84,6 +84,8 @@ dependencies = [
     # Google OAuth2 / OIDC sign-in (Authlib handles discovery, JWKS, id_token + state/nonce)
     "authlib>=1.3.2",
     "itsdangerous>=2.2.0", # Starlette SessionMiddleware (transient OAuth state/nonce store)
+    # Datadog LLM Observability (optional; only imported when DD_API_KEY is set)
+    "ddtrace>=2.0.0",
 ]
 
 [project.scripts]
@@ -105,9 +107,11 @@ slm-enrichment = [
     "huggingface-hub>=0.20.0",
 ]
 # SE-shadow hallucination scoring (default off, gated by RUNTIME_EVAL_SE_SHADOW_ENABLED).
-# The library distribution name is taste-llm-evals; its import name is taste.
+# The detector library (distribution taste-llm-evals, import name taste) is NOT published
+# on PyPI; declaring it here made every `uv lock`/`uv sync` fail. Until it is actually
+# published, install it manually into the venv and restore the pin below.
 taste-llm-evals = [
-    "taste-llm-evals>=0.1.0",
+    # "taste-llm-evals>=0.1.0",  # unpublished, see comment above
     "torch>=2.0.0",
     "transformers>=4.40.0",
 ]
@@ -166,4 +170,26 @@ dev = [
     "pytest>=8.4.2",
     "pytest-asyncio>=1.3.0",
     "pytest-mock>=3.15.1",
+]
+# Runtime closure of the standalone podcast MCP server (`python -m rag.mcp.server
+# --transport http`), installed ALONE by Dockerfile.mcp via
+# `uv export --only-group mcp-server`. A PEP 735 group rather than an extra
+# because an extra can only ADD to [project].dependencies, and the slim image's
+# point is to skip them (LangChain, LangGraph, matrix-nio, pandas, ...).
+# Pins mirror [project].dependencies so both resolve to the same locked versions.
+mcp-server = [
+    "mcp>=1.2.0",
+    "uvicorn==0.32.0",
+    "pymongo>=4.13.0",
+    "openai>=1.52.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings==2.11.0",
+    "python-dotenv==0.21.1",
+    "prometheus-client==0.21.0",
+    "httpx>=0.27.2",
+    "loguru>=0.7.0",
+    "rich==13.7.0",
+    "email-validator>=2.3.0",
+    "cryptography>=45.0.1,<47.0",
+    "python-multipart>=0.0.26",
 ]

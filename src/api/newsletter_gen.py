@@ -308,6 +308,9 @@ def build_orchestrator_state(
         # Discussion merging configuration
         OrchestratorKeys.ENABLE_DISCUSSION_MERGING: request.enable_discussion_merging,
         OrchestratorKeys.SIMILARITY_THRESHOLD: request.similarity_threshold,
+        # MMR diversity configuration (None = RANKING_* server default)
+        OrchestratorKeys.ENABLE_MMR_DIVERSITY: request.enable_mmr_diversity,
+        OrchestratorKeys.MMR_LAMBDA: request.mmr_lambda,
         # Image extraction configuration
         OrchestratorKeys.ENABLE_IMAGE_EXTRACTION: request.enable_image_extraction,
         # Output actions

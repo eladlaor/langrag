@@ -276,6 +276,22 @@ class MessagesRepository(BaseRepository):
         """Get a message by its ID."""
         return await self.find_by_id(DbFieldKeys.MESSAGE_ID, message_id)
 
+    async def get_messages_by_ids(
+        self,
+        message_ids: list[str],
+    ) -> list[dict[str, Any]]:
+        """Get messages by their IDs, sorted by timestamp ascending.
+
+        Used by RAG chat ingestion to join a discussion's embedded message_ids
+        back to the raw message documents.
+        """
+        if not message_ids:
+            return []
+        return await self.find_many(
+            {DbFieldKeys.MESSAGE_ID: {"$in": message_ids}},
+            sort=_SORT_BY_TIMESTAMP_ASC,
+        )
+
     async def get_messages_by_discussion(
         self,
         discussion_id: str,

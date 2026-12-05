@@ -32,11 +32,11 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from constants import ContentSourceType, DIR_NAME_PODCASTS
+from constants import ContentSourceType, DIR_NAME_DATA, DIR_NAME_PODCASTS, PODCAST_SLUG_LANGTALKS
 
 logger = logging.getLogger(__name__)
 
-_PODCAST_DATA_DIR = Path("data") / DIR_NAME_PODCASTS
+_PODCAST_DATA_DIR = Path(DIR_NAME_DATA) / PODCAST_SLUG_LANGTALKS / DIR_NAME_PODCASTS
 _PODCAST_MANIFEST_FILENAME = "manifest.json"
 _FILENAME_DATE_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 

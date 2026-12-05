@@ -17,6 +17,7 @@ NOTE: For CONFIGURABLE values (that may change per environment or user preferenc
 see config.py instead.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
@@ -381,11 +382,17 @@ ROUTE_RAG_SESSIONS = "/rag/sessions"
 ROUTE_RAG_SESSION_BY_ID = "/rag/sessions/{session_id}"
 ROUTE_RAG_INGEST_PODCASTS = "/rag/ingest/podcasts"
 ROUTE_RAG_INGEST_PODCASTS_SCAN = "/rag/ingest/podcasts/scan"
+# Show onboarding: submit a show URL, approve a pending show, read progress.
+ROUTE_RAG_PODCASTS = "/rag/podcasts"
+ROUTE_RAG_PODCAST_APPROVE = "/rag/podcasts/{slug}/approve"
+ROUTE_RAG_PODCAST_STATUS = "/rag/podcasts/{slug}/status"
 ROUTE_RAG_SOURCES_STATS = "/rag/sources/stats"
 ROUTE_RAG_EVALUATIONS = "/rag/evaluations/{session_id}"
 ROUTE_RAG_CHAT = "/rag/chat"
 ROUTE_RAG_INGEST_NEWSLETTERS = "/rag/ingest/newsletters"
 ROUTE_RAG_SOURCES_NEWSLETTERS = "/rag/sources/newsletters"
+ROUTE_RAG_INGEST_CHATS = "/rag/ingest/chats"
+ROUTE_RAG_SOURCES_CHATS = "/rag/sources/chats"
 
 # RAG refusal messages — single source of truth.
 # Consumed by the shared refusal helper (rag.generation.rag_chain.refusal_for_empty_context),
@@ -423,7 +430,7 @@ N8N_LINKEDIN_WEBHOOK_URL = "http://n8n:5678/webhook/linkedin-draft"
 
 APP_NAME = "LangRAG API"
 APP_DISPLAY_NAME = "LangRAG"
-APP_VERSION = "2.0.0"
+APP_VERSION = "1.25.0"
 APP_DESCRIPTION = "Newsletter generation from WhatsApp group chats using LangGraph workflows"
 
 
@@ -493,6 +500,14 @@ COLLECTION_RAG_API_KEYS = "rag_api_keys"
 # Podcast catalog (multi-podcast platform). One row per podcast/tenant; read by
 # list_podcasts() and used to resolve the public `podcast` slug filter.
 COLLECTION_PODCASTS = "podcasts"
+# Transcribe-and-ingest work queue: one row per episode. Transcription runs at
+# roughly 1-3x audio duration on CPU, so the work is queued and claimed rather
+# than run inline, and survives a restart mid-show.
+COLLECTION_PODCAST_JOBS = "podcast_jobs"
+# Standing "find me shows about X" subscriptions. A topic is a row here, never a
+# constant: the platform accumulates knowledge on whatever topic is subscribed,
+# with AI merely the first one.
+COLLECTION_TOPIC_SUBSCRIPTIONS = "topic_subscriptions"
 # Public podcast-MCP consumers (external AI engineers who requested an API key
 # for mcp.langrag.ai). A SEPARATE lane from `users`: no app account, no session,
 # no app authorization — the minted PODCAST_QUERY-scoped key IS the identity.
@@ -768,6 +783,13 @@ DIR_NAME_PER_CHAT = "per_chat"
 DIR_NAME_DISCUSSIONS_FOR_SELECTION = "discussions_for_selection"
 DIR_NAME_AFTER_SELECTION = "after_selection"
 DIR_NAME_PODCASTS = "podcasts"
+# Per-show pre-computed transcript folders live under the show's podcasts dir:
+# data/{slug}/podcasts/transcripts (consumed by the 'local' transcription
+# provider). Kept as a constant so the per-slug path is derived, not hardcoded.
+DIR_NAME_PODCAST_TRANSCRIPTS = "transcripts"
+# Repository data root. Podcast assets live under a per-community segment:
+# data/{community}/podcasts (e.g. data/langtalks/podcasts).
+DIR_NAME_DATA = "data"
 
 # Legacy (pre-numbering) stage-dir names. Values unchanged so readers can still
 # find historical runs written before the numbering scheme.
@@ -831,6 +853,14 @@ PERCHAT_LINK_ENRICHMENT_DIR_CANDIDATES = (
 # RAG citation snippet max length
 RAG_CITATION_SNIPPET_MAX_LENGTH = 200
 
+# Citation fields carrying a transcript chunk's position within its episode
+# audio. Set only on transcript (podcast) citations; absent for newsletters and
+# chat messages. The HH:MM:SS string is for display, the raw seconds for
+# building player deep links (e.g. ?t=<seconds>). Both mark the chunk's START:
+# a chunk spans tens of seconds, so this is an estimated entry point.
+RAG_CITATION_TIMESTAMP_FIELD = "timestamp"
+RAG_CITATION_TIMESTAMP_SECONDS_FIELD = "timestamp_seconds"
+
 # API key prefix for langrag.ai issued keys (helps log triage and key rotation)
 RAG_API_KEY_PREFIX = "lrag_"
 RAG_API_KEY_HEADER = "X-API-Key"
@@ -848,12 +878,178 @@ HEADER_X_FORWARDED_FOR = "X-Forwarded-For"
 # forward (would strip legitimately-legacy keys of FULL).
 RAG_API_KEY_EMPTY_SCOPE_FULL_CUTOFF = datetime(2026, 7, 2, tzinfo=UTC)
 
+# Spoken-language tags for catalogued shows (BCP-47 primary subtags). The corpus
+# is deliberately multi-language — a show is queryable in whatever language it is
+# recorded in — so language is catalog data, never a hardcoded assumption.
+PODCAST_LANGUAGE_HEBREW = "he"
+PODCAST_LANGUAGE_ENGLISH = "en"
+
+# Audio containers the ingestion pipeline accepts. Feeds vary by host: LangTalks
+# and Spreaker serve mp3, Anchor mixes m4a and mp3.
+SUPPORTED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".webm"}
+
+# Enclosure MIME type -> file extension, used only when an enclosure URL's path
+# carries no recognizable suffix.
+PODCAST_MIME_TO_EXTENSION = {
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/x-m4a": ".m4a",
+    "audio/mp4": ".m4a",
+    "audio/aac": ".m4a",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/ogg": ".ogg",
+    "audio/flac": ".flac",
+    "audio/webm": ".webm",
+}
+
+# Several podcast hosts (feeds.async.com among them) return 403 to urllib's
+# default User-Agent, so feed and enclosure requests present a browser-ish one.
+PODCAST_FEED_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) podcast-fetcher/1.0"
+PODCAST_FEED_FETCH_TIMEOUT_SECONDS = 60
+# Episode audio runs to tens of MB; stream it to disk in chunks of this size
+# rather than buffering a whole file in memory.
+PODCAST_DOWNLOAD_CHUNK_BYTES = 1 << 20
+
+# Keyless podcast index used to map a show name to its RSS feed. Returns feedUrl
+# directly, which is why it is the default lookup for URL onboarding.
+ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
+
+# Spotify show URL/URI forms: open.spotify.com/show/<id>, locale-prefixed paths
+# (/intl-he/show/<id>), and the spotify:show:<id> URI. Spotify ids are base62.
+# Kept as a pattern string (compiled by the resolver) so constants.py stays a
+# module of plain values.
+SPOTIFY_SHOW_URL_PATTERN = r"(?:open\.spotify\.com/(?:[a-z-]+/)?show/|spotify:show:)(?P<show_id>[A-Za-z0-9]+)"
+
+# Minimum title-similarity score before a resolved feed is trusted. A wrong feed
+# silently ingests the WRONG SHOW, so below this the caller asks for the RSS URL
+# rather than guessing.
+RESOLVER_MIN_CONFIDENCE = 0.75
+
+# Score floor when one title fully contains the other. Podcast indexes decorate
+# titles with transliterations and network suffixes, which plain edit distance
+# charges as a mismatch; containment is a real signal, so it starts here and
+# rises with how much of the longer title is covered. Set just above
+# RESOLVER_MIN_CONFIDENCE so a genuine containment clears the bar.
+CONTAINMENT_MATCH_FLOOR = 0.80
+
+# Minimum score for a discovered show to be filed for approval. Deliberately
+# lower than RESOLVER_MIN_CONFIDENCE: discovery proposes candidates for a human
+# to review, it does not decide what gets ingested. The bar only has to keep
+# obvious noise out of the approval queue.
+DISCOVERY_MIN_CANDIDATE_SCORE = 0.35
+
 # Seed podcast (podcast #1 of the multi-podcast platform). The catalog is seeded
 # idempotently with this slug so `list_podcasts()` and the `podcast` filter work
-# against the existing LangTalks corpus.
+# against the existing LangTalks corpus. This is the default slug everywhere a
+# show is not named explicitly.
 PODCAST_SLUG_LANGTALKS = "langtalks"
 PODCAST_TITLE_LANGTALKS = "LangTalks"
 PODCAST_DESCRIPTION_LANGTALKS = "The LangTalks GenAI podcast: conversations on LLMs, agents, RAG, and applied AI engineering."
+# LangTalks public RSS feed (async.com). The extract-podcasts skill reads this
+# from the registry rather than hardcoding it, so a new show only needs a
+# registry entry.
+PODCAST_FEED_URL_LANGTALKS = "https://feeds.async.com/47/928fdaee-6711-4272-9695-e721488d8c33.rss"
+
+# עושים תוכנה (Osim Tochna) — Hebrew software/AI podcast. Spreaker-hosted; the
+# default RSS feed exposes the 50 most-recent episodes (we ingest only the 10
+# most recent, which is well within that).
+PODCAST_SLUG_OSIM_TOCHNA = "osim-tochna"
+PODCAST_TITLE_OSIM_TOCHNA = "עושים תוכנה (Osim Tochna)"
+PODCAST_DESCRIPTION_OSIM_TOCHNA = "Osim Tochna: Hebrew conversations for developers on code, architecture, development processes, AI/ML, and careers in tech."
+PODCAST_FEED_URL_OSIM_TOCHNA = "https://www.spreaker.com/show/4221323/episodes/feed"
+
+# ExplAInable — Hebrew machine-learning podcast by Uri Goren & Tamir Nave.
+# Anchor/Spotify-hosted RSS (authoritative feedUrl from the Apple Podcasts
+# catalog, id 1588138151). The show migrated off Podbean; the old
+# explainable.podbean.com and podcast.argmaxml.com feeds are dead. Enclosures are
+# a mix of m4a and mp3 — both handled by the ingestion pipeline.
+PODCAST_SLUG_EXPLAINABLE = "explainable"
+PODCAST_TITLE_EXPLAINABLE = "ExplAInable"
+PODCAST_DESCRIPTION_EXPLAINABLE = "ExplAInable: Hebrew conversations on machine learning and its real-world industry challenges with practitioners from the field."
+PODCAST_FEED_URL_EXPLAINABLE = "https://anchor.fm/s/10c7a6f68/podcast/rss"
+
+# The MongoDB Podcast — MongoDB's official English-language show (publisher
+# "MongoDB" in the Apple Podcasts catalog, id 1500452446). Anchor/Spotify-hosted
+# RSS. Its episodes carry publisher SRT transcripts (<podcast:transcript>), so
+# ingestion uses those instead of running ASR.
+PODCAST_SLUG_MONGODB_PODCAST = "mongodb-podcast"
+PODCAST_TITLE_MONGODB_PODCAST = "The MongoDB Podcast"
+PODCAST_DESCRIPTION_MONGODB_PODCAST = "The MongoDB Podcast: MongoDB's official show on building modern and AI-powered applications, with engineers, partners, and customers."
+PODCAST_FEED_URL_MONGODB_PODCAST = "https://anchor.fm/s/1004c5698/podcast/rss"
+
+# Podcasting 2.0 namespace and the <podcast:transcript> MIME types the ingestion
+# pipeline can convert into timestamped segments (SubRip only, for now).
+PODCAST_NAMESPACE_URI = "https://podcastindex.org/namespace/1.0"
+PODCAST_TRANSCRIPT_TAG = "transcript"
+PODCAST_TRANSCRIPT_SRT_MIME_TYPES = frozenset({"application/x-subrip", "application/srt", "text/srt"})
+
+
+@dataclass(frozen=True)
+class PodcastShow:
+    """One row of the multi-podcast registry: the immutable identity of a show.
+
+    `feed_url` is the show's public RSS feed used by the extract-podcasts
+    pipeline. `title`/`description` are the display fields seeded into the
+    `podcasts` catalog collection (so `list_podcasts()` surfaces them).
+    `language` is the BCP-47 primary subtag of the spoken content; it is seeded
+    onto the catalog row so retrieval can be scoped by language once the corpus
+    spans shows in several languages.
+
+    NOTE: this dataclass is the SEED shape, not the runtime source of truth.
+    The `podcasts` collection is authoritative (see PodcastsRepository); shows
+    onboarded from a URL or discovered by topic exist only there.
+    """
+
+    slug: str
+    title: str
+    description: str
+    feed_url: str
+    language: str = PODCAST_LANGUAGE_HEBREW
+
+
+# Single source of truth for the shows on the platform, keyed by slug. Adding a
+# show is ONE entry here plus one ingest call — no per-show code edits:
+#   - the catalog is seeded from this registry at startup (seed_from_registry),
+#     so the show appears in list_podcasts() automatically;
+#   - PodcastSource(slug) reads data/{slug}/podcasts/ and stamps the slug on
+#     every chunk;
+#   - the extract-podcasts skill reads feed_url from here.
+#
+# To add another show, append a PodcastShow entry keyed by its slug (see the
+# Hebrew shows below for the pattern) plus one ingest call — no code changes.
+PODCAST_REGISTRY: dict[str, PodcastShow] = {
+    PODCAST_SLUG_LANGTALKS: PodcastShow(
+        slug=PODCAST_SLUG_LANGTALKS,
+        title=PODCAST_TITLE_LANGTALKS,
+        description=PODCAST_DESCRIPTION_LANGTALKS,
+        feed_url=PODCAST_FEED_URL_LANGTALKS,
+        # Hebrew, despite English episode TITLES: the feed declares
+        # <language>he</language> and the spoken conversation is Hebrew, which
+        # is why transcription runs with --language he. `language` describes the
+        # audio (what retrieval and transcription care about), not the titles.
+        language=PODCAST_LANGUAGE_HEBREW,
+    ),
+    PODCAST_SLUG_OSIM_TOCHNA: PodcastShow(
+        slug=PODCAST_SLUG_OSIM_TOCHNA,
+        title=PODCAST_TITLE_OSIM_TOCHNA,
+        description=PODCAST_DESCRIPTION_OSIM_TOCHNA,
+        feed_url=PODCAST_FEED_URL_OSIM_TOCHNA,
+    ),
+    PODCAST_SLUG_EXPLAINABLE: PodcastShow(
+        slug=PODCAST_SLUG_EXPLAINABLE,
+        title=PODCAST_TITLE_EXPLAINABLE,
+        description=PODCAST_DESCRIPTION_EXPLAINABLE,
+        feed_url=PODCAST_FEED_URL_EXPLAINABLE,
+    ),
+    PODCAST_SLUG_MONGODB_PODCAST: PodcastShow(
+        slug=PODCAST_SLUG_MONGODB_PODCAST,
+        title=PODCAST_TITLE_MONGODB_PODCAST,
+        description=PODCAST_DESCRIPTION_MONGODB_PODCAST,
+        feed_url=PODCAST_FEED_URL_MONGODB_PODCAST,
+        language=PODCAST_LANGUAGE_ENGLISH,
+    ),
+}
 
 # Public MCP tool names — the FROZEN public contract. These names live in every
 # consumer's client config, so renaming them is a breaking change. Do NOT ship
@@ -1245,6 +1441,15 @@ ENV_ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY"
 ENV_ENVIRONMENT = "ENVIRONMENT"
 ENVIRONMENT_PRODUCTION = "production"
 
+# Datadog LLM Observability. Tracing is enabled in main.py ONLY when DD_API_KEY
+# is set, so an unset key is a silent no-op rather than a startup crash (the key
+# is optional infrastructure, unlike the LLM provider keys above).
+ENV_DD_API_KEY = "DD_API_KEY"
+ENV_DD_LLMOBS_ML_APP = "DD_LLMOBS_ML_APP"
+ENV_DD_SITE = "DD_SITE"
+DD_LLMOBS_ML_APP_DEFAULT = "langrag"
+DD_SITE_DEFAULT = "datadoghq.eu"
+
 # UI login gate (resolved via the LANGRAG_LOGIN_ prefix in config).
 # ENV_LOGIN_PASSWORD is deprecated: individual email+password accounts replaced
 # the single shared password. The Fernet session key MUST stay stable across
@@ -1520,6 +1725,26 @@ class BatchJobStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class PodcastJobStatus(StrEnum):
+    """Status of a single episode's transcribe-and-ingest job.
+
+    One job per episode, so a show with fifty episodes is fifty independently
+    retryable units rather than one long batch that loses everything on a single
+    failure. Transcription runs at roughly 1-3x audio duration on CPU, so this
+    work must be resumable across restarts.
+
+    QUEUED      -> waiting for a worker.
+    TRANSCRIBING-> claimed; audio is being transcribed and ingested.
+    COMPLETED   -> chunks are in the corpus and queryable.
+    FAILED      -> terminal after retries; `error` carries the reason.
+    """
+
+    QUEUED = "queued"
+    TRANSCRIBING = "transcribing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
 class NewsletterStatus(StrEnum):
     """Status values for newsletter documents."""
 
@@ -1674,6 +1899,37 @@ RAG_GLOBAL_ANON_QUOTA_KEY_ID = "__global_anon__"
 MCP_PROMPT_ASK_PODCASTS = "ask_podcasts"
 MCP_RESOURCE_ANSWER_GUIDE_URI = "langrag://podcasts/answer-guide"
 
+# --- MCP HTTP process on Cloud Run ---------------------------------------------
+# Not /healthz: Cloud Run's frontend reserves that path and never forwards it.
+MCP_ROUTE_HEALTH = "/health"
+MCP_HEALTH_STATUS_KEY = "status"
+MCP_HEALTH_STATUS_OK = "ok"
+MCP_HEALTH_SERVICE_KEY = "service"
+MCP_HEALTH_SERVICE_NAME = "langrag-mcp"
+# Shared secret Cloudflare injects (Transform Rule) on every request it proxies.
+# The *.run.app URL is publicly reachable, so without it a caller could bypass
+# Cloudflare and spoof CF-Connecting-IP to dodge the per-IP keyless quota.
+HEADER_LANGRAG_ORIGIN_AUTH = "X-LangRAG-Origin-Auth"
+# The Cloudflare Worker (infra/cloudflare/mcp_proxy_worker.js) forwards the
+# visitor IP here, since CF-Connecting-IP does not survive to a non-Cloudflare
+# origin. Trusted ONLY alongside a matching X-LangRAG-Origin-Auth.
+HEADER_LANGRAG_CLIENT_IP = "X-LangRAG-Client-IP"
+MCP_ORIGIN_GUARD_REJECTED_MESSAGE = "Requests must arrive through the public endpoint."
+# Cloud Run injects the listening port as $PORT; local dev keeps the historic 8765.
+ENV_PORT = "PORT"
+MCP_HTTP_DEFAULT_PORT = 8765
+# The only collections the public podcast tools (and their auth/quota path)
+# read or write. The MCP process ensures indexes for these and nothing else, so
+# on a size-capped cluster (Atlas M0: 3 search indexes) it never spends a slot
+# on indexes it does not use (agent_memories, discussions).
+MCP_SERVER_INDEXED_COLLECTIONS = (
+    COLLECTION_RAG_CHUNKS,
+    COLLECTION_PODCASTS,
+    COLLECTION_RAG_API_KEYS,
+    COLLECTION_PODCAST_API_CONSUMERS,
+    COLLECTION_RAG_QUERY_QUOTA,
+)
+
 
 class AgentEventType(StrEnum):
     """SSE event types for the v1.13.0 agent chat streaming endpoint.
@@ -1730,6 +1986,41 @@ class TranscriptionProvider(StrEnum):
     LOCAL = "local"
 
 
+class PodcastStatus(StrEnum):
+    """Lifecycle of a show in the `podcasts` catalog.
+
+    Onboarding is gated: a show discovered automatically (topic subscription) or
+    submitted by URL lands as PENDING and is NOT transcribed until someone
+    approves it, because transcription is the expensive, slow step and an
+    unbounded discovery feed would otherwise drain it.
+
+    PENDING   -> resolved and catalogued, awaiting approval. Never ingested.
+    APPROVED  -> cleared for ingestion; episodes may be queued.
+    INGESTING -> at least one episode is being fetched/transcribed/embedded.
+    ACTIVE    -> has queryable chunks; the state seeded shows start in.
+    FAILED    -> onboarding failed terminally (feed unreachable, no episodes).
+    """
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    INGESTING = "ingesting"
+    ACTIVE = "active"
+    FAILED = "failed"
+
+
+class PodcastSourceOrigin(StrEnum):
+    """How a show entered the catalog — provenance for auditing the corpus.
+
+    REGISTRY shows are the curated seed set in PODCAST_REGISTRY; USER_SUBMITTED
+    arrived via a pasted show URL; DISCOVERED was surfaced by a topic
+    subscription sweep.
+    """
+
+    REGISTRY = "registry"
+    USER_SUBMITTED = "user_submitted"
+    DISCOVERED = "discovered"
+
+
 class RunType(StrEnum):
     """Types of newsletter generation runs."""
 
@@ -1758,6 +2049,9 @@ SCHEDULE_DEFAULT_RUN_TIME = "08:00"
 # job per MongoDB schedule document, keyed by string-ified ObjectId, so the
 # change-stream watcher can add/remove/reschedule by ID without scanning.
 SCHEDULER_JOB_ID_PREFIX = "newsletter_schedule_"
+# APScheduler job id prefix for the per-show podcast feed poll jobs. Distinct
+# namespace from the newsletter schedules so the two job sets never collide.
+FEED_POLLER_JOB_ID_PREFIX = "podcast_feed_"
 
 # Bounded delay tolerated between change-stream stream drop and reconcile.
 # Sleeping then doing a full reconcile is safer than tight reconnect loops

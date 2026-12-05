@@ -10,6 +10,8 @@ and rate-limited via slowapi when enabled in config.
 import asyncio
 import json
 import logging
+import re
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
@@ -26,6 +28,9 @@ from constants import (
     HTTP_STATUS_INTERNAL_SERVER_ERROR,
     HTTP_STATUS_NOT_FOUND,
     HTTP_STATUS_SERVICE_UNAVAILABLE,
+    MCP_PODCAST_SLUG_MAX_LENGTH,
+    PodcastSourceOrigin,
+    PodcastStatus,
     RAGEventType,
     RAG_RATE_LIMIT_CHAT,
     RAG_RATE_LIMIT_DEFAULT,
@@ -33,11 +38,16 @@ from constants import (
     ROUTE_RAG_CHAT,
     ROUTE_RAG_CHAT_STREAM,
     ROUTE_RAG_EVALUATIONS,
+    ROUTE_RAG_INGEST_CHATS,
     ROUTE_RAG_INGEST_NEWSLETTERS,
     ROUTE_RAG_INGEST_PODCASTS,
     ROUTE_RAG_INGEST_PODCASTS_SCAN,
+    ROUTE_RAG_PODCASTS,
+    ROUTE_RAG_PODCAST_APPROVE,
+    ROUTE_RAG_PODCAST_STATUS,
     ROUTE_RAG_SESSIONS,
     ROUTE_RAG_SESSION_BY_ID,
+    ROUTE_RAG_SOURCES_CHATS,
     ROUTE_RAG_SOURCES_NEWSLETTERS,
     ROUTE_RAG_SOURCES_STATS,
     ContentSourceType,
@@ -50,24 +60,31 @@ from constants import (
     RAG_TRACE_OUTPUT_ANSWER,
 )
 from custom_types.api_schemas import (
+    RAGChatDiscussionIngestRequest,
     RAGChatRequest,
     RAGChatResponse,
     RAGCitationResponse,
     RAGEvaluationResponse,
     RAGNewsletterIngestRequest,
     RAGPodcastIngestRequest,
+    RAGPodcastOnboardRequest,
+    RAGPodcastOnboardResponse,
+    RAGPodcastStatusResponse,
     RAGSessionCreateRequest,
     RAGSessionResponse,
     RAGSourceStats,
 )
-from custom_types.field_keys import RAGApiKeyKeys, RAGConversationKeys, RAGEvaluationKeys
+from custom_types.field_keys import PodcastCatalogKeys, RAGApiKeyKeys, RAGConversationKeys, RAGEvaluationKeys
 from db.connection import get_database
 from db.repositories.chunks import ChunksRepository
+from db.repositories.podcast_jobs import PodcastJobsRepository
+from db.repositories.podcasts import INGESTIBLE_STATUSES, PodcastsRepository
 from db.repositories.rag_evaluations import EvaluationsRepository
 from rag.auth.dependencies import require_api_key
 from rag.auth.rate_limit import limiter
 from rag.concurrency.guard import RagCapacityExceeded, capacity, current_in_flight, rag_slot, release, try_acquire
 from rag.conversation.manager import ConversationManager
+from rag.feeds.resolver import resolve_show_url
 from rag.generation.grounding import find_ungrounded_date_tags, is_evidence_sufficient
 from rag.generation.rag_chain import generate_answer, generate_answer_stream, refusal_for_empty_context
 from rag.retrieval.pipeline import RetrievalPipeline
@@ -235,10 +252,7 @@ async def rag_chat_stream(request: Request, body: RAGChatRequest, key_record: di
                 # pre-generation evidence gate above is the enforced protection.
                 ungrounded_tags = find_ungrounded_date_tags(full_answer, citations)
                 if ungrounded_tags:
-                    logger.error(
-                        "rag_chat_stream: streamed answer contains ungrounded date tags "
-                        f"{ungrounded_tags} not covered by any citation (query='{body.query[:120]}')"
-                    )
+                    logger.error(f"rag_chat_stream: streamed answer contains ungrounded date tags {ungrounded_tags} not covered by any citation (query='{body.query[:120]}')")
 
             for citation in citations:
                 yield f"event: {RAGEventType.CITATION}\ndata: {json.dumps(citation, default=str)}\n\n"
@@ -379,7 +393,7 @@ async def ingest_podcast(
     Upload and ingest a podcast audio file.
 
     Filename should start with YYYY-MM-DD; otherwise pass episode_date explicitly
-    (or include the file in data/podcasts/manifest.json before scanning).
+    (or include the file in data/langtalks/podcasts/manifest.json before scanning).
     """
     if not file.filename:
         raise HTTPException(status_code=HTTP_STATUS_BAD_REQUEST, detail="No filename provided")
@@ -424,12 +438,35 @@ async def ingest_podcast(
 @router.post(ROUTE_RAG_INGEST_PODCASTS_SCAN, dependencies=[Depends(require_api_key)])
 @limiter.limit(RAG_RATE_LIMIT_INGEST)
 async def scan_and_ingest_podcasts(request: Request, body: RAGPodcastIngestRequest = RAGPodcastIngestRequest()):
-    """Scan data/podcasts/ and ingest any new audio files."""
-    source = PodcastSource()
+    """Scan data/{slug}/podcasts/ and ingest any new audio files for the given show."""
+    # Membership is resolved against the CATALOG, not PODCAST_REGISTRY, so a show
+    # onboarded at runtime (pasted URL, topic discovery) is ingestible without a
+    # redeploy. Fail-fast: an unknown show errors, never silently defaults to
+    # LangTalks.
+    catalog = PodcastsRepository(await get_database())
+    show = await catalog.get_by_slug(body.podcast_slug)
+    if show is None:
+        known = sorted(row[PodcastCatalogKeys.SLUG] for row in await catalog.list_active())
+        raise HTTPException(
+            status_code=HTTP_STATUS_BAD_REQUEST,
+            detail=f"Unknown podcast slug '{body.podcast_slug}'. Catalogued shows: {known}",
+        )
+
+    # The approval gate: transcription is the expensive, slow step, so a show
+    # still awaiting review must not be ingestible even by a direct API call.
+    status = show.get(PodcastCatalogKeys.STATUS)
+    if status not in {str(s) for s in INGESTIBLE_STATUSES}:
+        raise HTTPException(
+            status_code=HTTP_STATUS_BAD_REQUEST,
+            detail=f"Podcast '{body.podcast_slug}' is not approved for ingestion (status: {status}). Approve it first.",
+        )
+
+    source = PodcastSource(podcast_slug=body.podcast_slug)
+    data_dir = str(source._data_dir)
     available = await source.list_sources()
 
     if not available:
-        return {"message": "No audio files found in data/podcasts/", "results": []}
+        return {"message": f"No audio files found in {data_dir}/", "results": []}
 
     from rag.ingestion.pipeline import IngestionPipeline
 
@@ -438,8 +475,132 @@ async def scan_and_ingest_podcasts(request: Request, body: RAGPodcastIngestReque
         source=source,
         source_ids=[s["source_id"] for s in available],
         force_refresh=body.force_refresh,
+        podcast_slug=body.podcast_slug,
     )
     return {"message": f"Processed {len(results)} audio files", "results": results}
+
+
+def _slugify_show_title(title: str) -> str:
+    """Derive a kebab-case slug from a show title.
+
+    ASCII-only: the slug is a path segment (data/{slug}/podcasts/) and an MCP
+    filter value, so it must stay URL- and filesystem-safe even for a show whose
+    title is Hebrew — unlike episode filenames, where the original script is
+    preserved.
+    """
+    ascii_only = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_only.lower()).strip("-")
+    # Same bound the MCP tool boundary enforces, so a slug minted here can never
+    # be rejected as over-long by search_podcasts(podcast=...).
+    return slug[:MCP_PODCAST_SLUG_MAX_LENGTH]
+
+
+@router.post(ROUTE_RAG_PODCASTS, dependencies=[Depends(require_api_key)], response_model=RAGPodcastOnboardResponse)
+@limiter.limit(RAG_RATE_LIMIT_INGEST)
+async def onboard_podcast(request: Request, body: RAGPodcastOnboardRequest) -> RAGPodcastOnboardResponse:
+    """Catalogue a podcast show from a URL so it can be made chattable.
+
+    Resolution is confidence-gated: when the URL cannot be matched to a feed
+    confidently, the show is NOT catalogued and the candidates are returned
+    instead. Ingesting the wrong show is far worse than asking for the feed URL.
+
+    The show lands `pending` and is not transcribed until approved, unless
+    `auto_approve` is set. Approval is the gate that bounds transcription cost.
+    """
+    if not body.url and not body.feed_url:
+        raise HTTPException(status_code=HTTP_STATUS_BAD_REQUEST, detail="Supply either 'url' (a show page) or 'feed_url' (a direct RSS feed).")
+
+    feed_url = body.feed_url
+    title = body.title
+    detail = "Feed URL supplied directly."
+    candidates: list[dict] = []
+
+    if not feed_url:
+        resolution = await asyncio.to_thread(resolve_show_url, body.url)
+        detail = resolution.detail
+        candidates = [{"title": c.title, "feed_url": c.feed_url, "publisher": c.publisher, "score": round(c.score, 3)} for c in resolution.candidates]
+        if not resolution.confident:
+            # Deliberately does NOT catalogue the show: a weak match acted on
+            # silently ingests someone else's podcast.
+            return RAGPodcastOnboardResponse(confident=False, detail=detail, candidates=candidates)
+        feed_url = resolution.feed_url
+        title = title or (resolution.best.title if resolution.best else None)
+
+    slug = body.slug or _slugify_show_title(title or "")
+    if not slug:
+        raise HTTPException(status_code=HTTP_STATUS_BAD_REQUEST, detail="Could not derive a slug for this show; supply 'slug' explicitly.")
+
+    status = PodcastStatus.APPROVED if body.auto_approve else PodcastStatus.PENDING
+    catalog = PodcastsRepository(await get_database())
+    await catalog.upsert_podcast(
+        slug=slug,
+        title=title or slug,
+        description=body.title or title or slug,
+        feed_url=feed_url,
+        language=body.language,
+        source_url=body.url,
+        topics=body.topics,
+        status=status,
+        origin=PodcastSourceOrigin.USER_SUBMITTED,
+    )
+
+    # Status is $setOnInsert, so an existing row keeps whatever status it holds;
+    # re-read rather than assume the value written above took effect.
+    row = await catalog.get_by_slug(slug)
+    logger.info(f"Onboarded podcast show: slug={slug}, status={row.get(PodcastCatalogKeys.STATUS)}")
+    return RAGPodcastOnboardResponse(
+        slug=slug,
+        status=row.get(PodcastCatalogKeys.STATUS),
+        confident=True,
+        feed_url=feed_url,
+        detail=detail,
+        candidates=candidates,
+    )
+
+
+@router.post(ROUTE_RAG_PODCAST_APPROVE, dependencies=[Depends(require_api_key)])
+@limiter.limit(RAG_RATE_LIMIT_INGEST)
+async def approve_podcast(request: Request, slug: str):
+    """Clear a pending show for ingestion and queue whatever audio it has.
+
+    This is the human gate in front of the expensive work: everything discovered
+    automatically waits here until someone approves it.
+    """
+    catalog = PodcastsRepository(await get_database())
+    show = await catalog.get_by_slug(slug)
+    if show is None:
+        raise HTTPException(status_code=HTTP_STATUS_NOT_FOUND, detail=f"No catalogued podcast with slug '{slug}'.")
+
+    await catalog.set_status(slug, PodcastStatus.APPROVED)
+
+    # Queue any audio already on disk. Enqueueing is idempotent, so a show with
+    # nothing downloaded yet simply queues nothing and waits for a feed poll.
+    from background_jobs.podcast_worker import enqueue_show_episodes
+
+    queued = await enqueue_show_episodes(slug)
+    return {"slug": slug, "status": str(PodcastStatus.APPROVED), "episodes_queued": queued}
+
+
+@router.get(ROUTE_RAG_PODCAST_STATUS, dependencies=[Depends(require_api_key)], response_model=RAGPodcastStatusResponse)
+@limiter.limit(RAG_RATE_LIMIT_DEFAULT)
+async def podcast_status(request: Request, slug: str) -> RAGPodcastStatusResponse:
+    """Onboarding and ingestion progress for one show."""
+    db = await get_database()
+    show = await PodcastsRepository(db).get_by_slug(slug)
+    if show is None:
+        raise HTTPException(status_code=HTTP_STATUS_NOT_FOUND, detail=f"No catalogued podcast with slug '{slug}'.")
+
+    last_seen = show.get(PodcastCatalogKeys.LAST_EPISODE_SEEN_AT)
+    return RAGPodcastStatusResponse(
+        slug=slug,
+        status=show.get(PodcastCatalogKeys.STATUS, ""),
+        title=show.get(PodcastCatalogKeys.TITLE),
+        language=show.get(PodcastCatalogKeys.LANGUAGE),
+        topics=show.get(PodcastCatalogKeys.TOPICS) or [],
+        feed_url=show.get(PodcastCatalogKeys.FEED_URL),
+        last_episode_seen_at=last_seen.isoformat() if hasattr(last_seen, "isoformat") else last_seen,
+        episode_jobs=await PodcastJobsRepository(db).status_counts(slug),
+    )
 
 
 # ============================================================================
@@ -577,10 +738,7 @@ async def rag_chat(request: Request, body: RAGChatRequest, key_record: dict = De
             # means the model answered from its own knowledge — discard the answer.
             ungrounded_tags = find_ungrounded_date_tags(answer, citations)
             if ungrounded_tags:
-                logger.error(
-                    "rag_chat: answer discarded — ungrounded date tags "
-                    f"{ungrounded_tags} not covered by any citation (query='{body.query[:120]}')"
-                )
+                logger.error(f"rag_chat: answer discarded — ungrounded date tags {ungrounded_tags} not covered by any citation (query='{body.query[:120]}')")
                 answer = RAG_REFUSAL_INSUFFICIENT_EVIDENCE
                 citations = []
 
@@ -697,6 +855,74 @@ async def list_newsletter_sources(request: Request):
         return ingested
     except Exception as e:
         logger.error(f"Failed to list newsletter sources: {e}")
+        raise HTTPException(status_code=HTTP_STATUS_INTERNAL_SERVER_ERROR, detail=HTTP_DETAIL_INTERNAL_ERROR) from e
+
+
+# ============================================================================
+# CHAT DISCUSSION INGESTION
+# ============================================================================
+
+
+@router.post(ROUTE_RAG_INGEST_CHATS, dependencies=[Depends(require_api_key)])
+@limiter.limit(RAG_RATE_LIMIT_INGEST)
+async def ingest_chat_discussions(request: Request, body: RAGChatDiscussionIngestRequest):
+    """Ingest ranked chat discussions from MongoDB into RAG chunks."""
+    try:
+        from rag.ingestion.pipeline import IngestionPipeline
+        from rag.sources.chat_message_source import ChatMessageSource
+
+        source = ChatMessageSource()
+        discussions = await source.list_sources_filtered(
+            data_source_name=body.data_source_name,
+            limit=body.limit,
+            start_date=body.start_date,
+            end_date=body.end_date,
+            min_ranking_score=body.min_ranking_score,
+        )
+
+        if not discussions:
+            return {
+                "message": "No discussions found matching filters",
+                "ingested_count": 0,
+                "skipped_count": 0,
+                "total_chunks": 0,
+            }
+
+        pipeline = IngestionPipeline()
+        results = await pipeline.ingest_batch(
+            source=source,
+            source_ids=[discussion["source_id"] for discussion in discussions],
+            force_refresh=body.force_refresh,
+        )
+
+        ingested_count = sum(1 for r in results if not r.get("skipped") and not r.get("error"))
+        skipped_count = sum(1 for r in results if r.get("skipped"))
+        total_chunks = sum(r.get("chunks_stored", 0) for r in results)
+
+        return {
+            "message": f"Processed {len(results)} discussions",
+            "ingested_count": ingested_count,
+            "skipped_count": skipped_count,
+            "total_chunks": total_chunks,
+            "results": results,
+        }
+
+    except Exception as e:
+        logger.error(f"Chat discussion ingestion failed: {e}")
+        raise HTTPException(status_code=HTTP_STATUS_INTERNAL_SERVER_ERROR, detail=HTTP_DETAIL_INTERNAL_ERROR) from e
+
+
+@router.get(ROUTE_RAG_SOURCES_CHATS, dependencies=[Depends(require_api_key)])
+@limiter.limit(RAG_RATE_LIMIT_DEFAULT)
+async def list_chat_sources(request: Request):
+    """List ingested chat discussions with metadata."""
+    try:
+        db = await get_database()
+        repo = ChunksRepository(db)
+        ingested = await repo.list_ingested_sources(str(ContentSourceType.CHAT_MESSAGE))
+        return ingested
+    except Exception as e:
+        logger.error(f"Failed to list chat discussion sources: {e}")
         raise HTTPException(status_code=HTTP_STATUS_INTERNAL_SERVER_ERROR, detail=HTTP_DETAIL_INTERNAL_ERROR) from e
 
 

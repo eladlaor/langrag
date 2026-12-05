@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from config import get_settings
-from constants import COLLECTION_MESSAGES, COLLECTION_RAG_CHUNKS, RAG_CITATION_SNIPPET_MAX_LENGTH, RAG_EVIDENCE_SCORE_FIELD, RAG_HYBRID_VECTOR_COSINE_FIELD, RAG_SEARCH_SCORE_FIELD, ContentSourceType
+from constants import COLLECTION_MESSAGES, COLLECTION_RAG_CHUNKS, RAG_CITATION_SNIPPET_MAX_LENGTH, RAG_CITATION_TIMESTAMP_FIELD, RAG_CITATION_TIMESTAMP_SECONDS_FIELD, RAG_EVIDENCE_SCORE_FIELD, RAG_HYBRID_VECTOR_COSINE_FIELD, RAG_SEARCH_SCORE_FIELD, ContentSourceType
 from custom_types.field_keys import DbFieldKeys, RAGChunkKeys as Keys, RAGChunkMetadataKeys
 from db.connection import get_database
 from observability.llm.langfuse_client import langfuse_span
@@ -413,9 +413,14 @@ class RetrievalPipeline:
             date_end = chunk.get(Keys.SOURCE_DATE_END)
 
             date_tag = _format_date_tag(date_start, date_end)
-            context_parts.append(
-                f"{marker} (source: {source_title}; {date_tag})\n{content}"
-            )
+            # Transcript chunks carry their offset within the episode audio. The
+            # model can only cite a timestamp it can see, so surface it in the
+            # same header line as the date tag. Non-transcript chunks have no
+            # offset and the header is unchanged for them.
+            timestamp = _format_timestamp(metadata.get(RAGChunkMetadataKeys.TIMESTAMP_START))
+            header = f"{marker} (source: {source_title}; {date_tag}"
+            header += f"; at {timestamp})" if timestamp else ")"
+            context_parts.append(f"{header}\n{content}")
 
             parent_messages = chunk.get(RAGChunkMetadataKeys.PARENT_MESSAGES) or []
             if parent_messages:
@@ -439,6 +444,13 @@ class RetrievalPipeline:
                 "metadata": metadata,
                 RAGChunkMetadataKeys.PARENT_MESSAGES: parent_messages,
             }
+            # Present only for transcript chunks, so a caller rendering a
+            # citation can show (and link to) the moment it came from. Chunks
+            # span tens of seconds, so this is the chunk's START — an estimate
+            # of where the supporting passage begins, not an exact cue point.
+            if timestamp:
+                citation[RAG_CITATION_TIMESTAMP_FIELD] = timestamp
+                citation[RAG_CITATION_TIMESTAMP_SECONDS_FIELD] = int(metadata[RAGChunkMetadataKeys.TIMESTAMP_START])
             citations.append(citation)
 
         context = "\n\n".join(context_parts)
@@ -489,6 +501,23 @@ def _format_date_tag(date_start: Any, date_end: Any) -> str:
     if s:
         return f"date: {s}"
     return "date: unknown"
+
+
+def _format_timestamp(seconds: Any) -> str | None:
+    """Render a chunk's offset within its audio as HH:MM:SS.
+
+    Returns None for anything that is not a usable offset (missing key on a
+    non-transcript chunk, non-numeric, or negative), so callers can simply skip
+    the timestamp rather than branch on chunk type. Booleans are rejected
+    explicitly: bool is a subclass of int and `True` would otherwise render as
+    00:00:01.
+    """
+    if seconds is None or isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        return None
+    if seconds < 0:
+        return None
+    total = int(seconds)
+    return f"{total // 3600:02d}:{(total % 3600) // 60:02d}:{total % 60:02d}"
 
 
 def _to_iso(value: Any) -> str | None:

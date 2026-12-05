@@ -4,11 +4,11 @@
 
   <h2>⭐ Chosen by AI community leaders since 2024 ⭐</h2>
 
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.12+-blue.svg" alt="Python 3.12+"></a>
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11+-blue.svg" alt="Python 3.11+"></a>
   <a href="https://docs.docker.com/compose/"><img src="https://img.shields.io/badge/docker-compose-2496ED.svg" alt="Docker Compose"></a>
   <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-async-009688.svg" alt="FastAPI"></a>
   <a href="https://langchain-ai.github.io/langgraph/"><img src="https://img.shields.io/badge/LangGraph-1.0+-black.svg" alt="LangGraph"></a>
-  <a href="https://www.mongodb.com/"><img src="https://img.shields.io/badge/MongoDB-8.0-47A248.svg" alt="MongoDB"></a>
+  <a href="https://www.mongodb.com/"><img src="https://img.shields.io/badge/MongoDB-8.2-47A248.svg" alt="MongoDB"></a>
   <a href="https://langfuse.com/"><img src="https://img.shields.io/badge/Langfuse-observability-F4B400.svg" alt="Langfuse"></a>
   <img src="https://img.shields.io/badge/LLM_Batching-orchestration-412991.svg" alt="LLM Batching Orchestration">
   <a href="https://www.anthropic.com/"><img src="https://img.shields.io/badge/Anthropic-Claude-D97757.svg" alt="Anthropic"></a>
@@ -33,7 +33,7 @@
   - [How](#how)
 - [Chosen By Leading AI-Engineering Communities](#chosen-by-leading-ai-engineering-communities)
   - [LangTalks](#langtalks)
-  - [API: AI Protocols Israel](#api--ai-protocols-israel)
+  - [API: AI Protocols Israel](#api-ai-protocols-israel)
   - [n8n Israel](#n8n-israel)
   - [AI Transformation Guild](#ai-transformation-guild)
   - [AIL - AI Leaders](#ail---ai-leaders)
@@ -48,6 +48,7 @@
   - [API Examples](#api-usage)
   - [Configuration Reference](#configuration-reference)
   - [Adding Your Own WhatsApp Group](#adding-your-own-whatsapp-group)
+- [Development](#development)
 - [Be a Friend](#be-a-friend)
   - [Improving LangRAG](#improving-langrag)
   - [Supporting LangRAG](#supporting-langrag)
@@ -77,7 +78,7 @@ LangRAG uses Beeper for the crucial first phase: extracting WhatsApp messages al
 
 <img src="docs/figures/images/langtalks.jpg" alt="LangTalks" width="100" align="left" style="margin-right: 16px; border-radius: 12px;">
 
-![8 WhatsApp groups](https://img.shields.io/badge/-8_WhatsApp_groups-555?logo=whatsapp&logoColor=25D366)
+![9 WhatsApp groups](https://img.shields.io/badge/-9_WhatsApp_groups-555?logo=whatsapp&logoColor=25D366)
 
 Israel's largest AI-engineering community.
 
@@ -155,7 +156,7 @@ Founded by [Gilad Shoham](https://www.linkedin.com/in/shohamgilad/), [Leon Melam
 
 ## Chat with the LangTalks Podcasts
 
-You don't need this repo (or any setup) to chat with the LangTalks podcast corpus. The public MCP server at `https://mcp.langrag.ai/mcp` serves date-tagged, cited transcript search to **any MCP-capable agent** — your agent's LLM composes the answers ("Bring Your Own Agent"). Keyless access works out of the box with a daily per-IP quota; a free API key from [langrag.ai/podcasts](https://langrag.ai/podcasts) raises the limit.
+You don't need this repo (or any setup) to chat with the LangTalks podcast corpus. The public MCP server at `https://mcp.langrag.ai/mcp` serves date-tagged, cited transcript search to **any MCP-capable agent** — your agent's LLM composes the answers ("Bring Your Own Agent"). No API key needed: keyless access works out of the box with a daily per-IP quota.
 
 **Claude Code (one line):**
 
@@ -203,9 +204,9 @@ The diagram below covers the **newsletter generation** flow only — message ext
 
 | Feature | How | Impact |
 |---------|-----|--------|
-| Image Understanding | Vision model describes shared images before ranking, inlined into the message stream | Image-heavy discussions can be selected on their visual content; newsletters show an image block |
+| Image Understanding | Vision model describes shared images, context injected into generation | Newsletters reflect visual content, not just text |
 | Reply Correlation | Matrix `m.relates_to` metadata preserved through Beeper extraction | Precise discussion separation - no timestamp guessing |
-| MMR Diversity Ranking | Multi-factor scoring + Maximal Marginal Relevance, with a tunable quality/diversity weight (`mmr_lambda`) per request, per user, and via server default | Quality-diversity balance, controllable per run |
+| MMR Diversity Ranking | Multi-factor scoring + Maximal Marginal Relevance, with a tunable quality/diversity weight (`mmr_lambda`) per request and via server default (RAG retrieval can also be tuned per user) | Quality-diversity balance, controllable per run |
 | Human-in-the-Loop | Two-phase pipeline with Web UI discussion selector | Editorial control over final newsletter content |
 | Batch API | JSONL serialization, async polling, exponential backoff | 50% cost reduction |
 | SLM Semantic Enrichment | Fine-tuned DeBERTa-v3 model tags messages with 15 semantic labels for ranking | Richer discussion scoring signals |
@@ -214,7 +215,7 @@ The diagram below covers the **newsletter generation** flow only — message ext
 | Full Observability | Langfuse + Prometheus + Loki/Grafana, all fail-soft | Production monitoring |
 | Link Enrichment | Auto-fetch URLs, non-destructive markdown insertion | References for further learning |
 | Configurable Output Formats | Format plugins with custom structure, sections, and editorial style | JSON, Markdown, and HTML per community |
-| Multi-Channel Delivery | Email (SendGrid, Gmail, SMTP2GO), LinkedIn draft (n8n), webhooks | One pipeline, multiple destinations |
+| Multi-Channel Delivery | Email (SendGrid, Gmail), Substack, LinkedIn draft (n8n), webhooks | One pipeline, multiple destinations |
 
 #### Why reply correlation matters
 
@@ -229,7 +230,7 @@ Standard WhatsApp export tools lose reply metadata. Without it, a reply referrin
 #### Prerequisites
 
 - Docker and Docker Compose
-- OpenAI/Anthropic API key
+- OpenAI **and** Anthropic API keys (the app refuses to start unless both are set)
 - Beeper account with WhatsApp bridge configured
 
 #### 1. Beeper Setup
@@ -251,17 +252,26 @@ git clone https://github.com/eladlaor/langrag.git
 cd langrag
 
 cp .env.example .env
-# Edit .env | at minimum set: OPENAI_API_KEY or ANTHROPIC_API_KEY, BEEPER_USERNAME, BEEPER_PASSWORD
+# Edit .env | at minimum set: OPENAI_API_KEY, ANTHROPIC_API_KEY, BEEPER_EMAIL, BEEPER_PASSWORD
 
-# Generate required secrets
+# Generate required secrets (appended lines override the empty placeholders)
 echo "LANGFUSE_AUTH_SECRET=$(openssl rand -base64 32)" >> .env
 echo "LANGFUSE_SALT=$(openssl rand -base64 32)" >> .env
 echo "LANGFUSE_DB_PASSWORD=$(openssl rand -base64 32)" >> .env
 
 # The Web UI is gated by a login (enabled by default). The app refuses to start
-# without a session key — generate one (set LANGRAG_LOGIN_ENABLED=false to disable the gate):
-echo "LANGRAG_LOGIN_SESSION_KEY=$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" >> .env
+# without a session key — generate one (no host Python packages needed):
+echo "LANGRAG_LOGIN_SESSION_KEY=$(docker run --rm python:3.11-slim python -c 'import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" >> .env
+
+# Your first login: seeded as admin on startup while the users collection is empty
+echo "LANGRAG_BOOTSTRAP_ADMIN_EMAIL=you@example.com" >> .env
+echo "LANGRAG_BOOTSTRAP_ADMIN_PASSWORD=change-me" >> .env
+
+# Key for calling the API from scripts/curl (sent as the X-Internal-Key header)
+echo "LANGRAG_LOGIN_INTERNAL_API_KEY=$(openssl rand -base64 32)" >> .env
 ```
+
+For local development only, `LANGRAG_LOGIN_ENABLED=false` disables the login gate (and the session-key requirement) entirely.
 
 See [Configuration Reference](#configuration-reference) for the full list of parameters and environment variables.
 
@@ -286,10 +296,15 @@ That's it.
 
 ### API Usage
 
+API routes sit behind the same login gate as the UI. From a script, send the internal key in the `X-Internal-Key` header (or run locally with `LANGRAG_LOGIN_ENABLED=false`):
+
 ```bash
+INTERNAL_KEY=$(grep '^LANGRAG_LOGIN_INTERNAL_API_KEY=' .env | tail -1 | cut -d= -f2-)
+
 # Single chat newsletter
 curl -X POST "http://localhost:8000/api/generate_periodic_newsletter" \
   -H "Content-Type: application/json" \
+  -H "X-Internal-Key: $INTERNAL_KEY" \
   -d '{
     "start_date": "2025-10-01",
     "end_date": "2025-10-14",
@@ -303,20 +318,23 @@ curl -X POST "http://localhost:8000/api/generate_periodic_newsletter" \
 # Multi-chat consolidated newsletter
 curl -X POST "http://localhost:8000/api/generate_periodic_newsletter" \
   -H "Content-Type: application/json" \
+  -H "X-Internal-Key: $INTERNAL_KEY" \
   -d '{
     "start_date": "2025-10-01",
     "end_date": "2025-10-14",
     "data_source_name": "mcp_israel",
     "whatsapp_chat_names_to_include": ["MCP Israel", "MCP Israel #2"],
+    "desired_language_for_summary": "english",
+    "summary_format": "mcp_israel_format",
     "consolidate_chats": true
   }'
 ```
 
-Output is written to `output/<source>_<start_date>_to_<end_date>/` with `per_chat/` and `consolidated/` subdirectories.
+Output is written to `output/generate_periodic_newsletter/<source>/<source>_<start_date>_to_<end_date>/` with `per_chat/` and `consolidated/` subdirectories.
 
 #### LinkedIn Draft Automation
 
-Add `"create_linkedin_draft": true` to any newsletter API request to automatically create a LinkedIn draft post from the consolidated newsletter. Requires a one-time n8n + LinkedIn OAuth setup.
+Add `"send_linkedin"` to `output_actions` (e.g. `"output_actions": ["save_local", "send_linkedin"]`) to create a LinkedIn draft post from the consolidated newsletter. Only the `mcp_israel` community is allowed this action. Requires a one-time n8n + LinkedIn OAuth setup. (`create_linkedin_draft` still works but is deprecated.)
 
 See: **[docs/setup/SETUP_LINKEDIN_WEBHOOK.md](docs/setup/SETUP_LINKEDIN_WEBHOOK.md)**
 
@@ -332,11 +350,12 @@ See: **[docs/setup/SETUP_LINKEDIN_WEBHOOK.md](docs/setup/SETUP_LINKEDIN_WEBHOOK.
 | `previous_newsletters_to_consider` | Number of past newsletters checked for anti-repetition | `0`-`20` | `5` |
 | `enable_discussion_merging` | Merge similar discussions across different chats | `true` / `false` | `true` |
 | `similarity_threshold` | How aggressively to merge similar discussions | `strict` / `moderate` / `aggressive` | `moderate` |
-| `enable_mmr_diversity` | Apply MMR diversity reranking when selecting the top-K discussions, preventing multiple near-duplicate discussions on the same topic | `true` / `false` | `true` |
-| `mmr_lambda` | MMR quality-vs-diversity weight. `1.0` = pure quality (no diversity rerank), `0.0` = pure diversity, `0.7` = 70% quality / 30% diversity | `0.0`-`1.0` | `0.7` |
-| `summary_format` | Newsletter template and editorial style | `langtalks_format`, `mcp_israel_format` | required |
-| `enable_image_extraction` | Extract and describe shared images using a vision model | `true` / `false` | `false` |
-| `create_linkedin_draft` | Auto-create a LinkedIn draft post via n8n | `true` / `false` | `false` |
+| `enable_mmr_diversity` | Apply MMR diversity reranking when selecting the top-K discussions, preventing multiple near-duplicate discussions on the same topic | `true` / `false` | server default (`RANKING_ENABLE_MMR_DIVERSITY`, `true`) |
+| `mmr_lambda` | MMR quality-vs-diversity weight. `1.0` = pure quality (no diversity rerank), `0.0` = pure diversity, `0.7` = 70% quality / 30% diversity | `0.0`-`1.0` | server default (`RANKING_MMR_LAMBDA`, `0.7`) |
+| `desired_language_for_summary` | Language of the generated newsletter | e.g. `english`, `hebrew` | required |
+| `summary_format` | Newsletter template and editorial style | `langtalks_format`, `mcp_israel_format`, `whatsapp_format` | required |
+| `enable_image_extraction` | Extract and describe shared images using a vision model (requires `VISION_ENABLED=true`) | `true` / `false` | `false` |
+| `output_actions` | Delivery actions. `send_substack` is allowed for `langtalks`, `send_linkedin` for `mcp_israel` | `save_local`, `webhook`, `send_email`, `send_substack`, `send_linkedin` | `["save_local"]` |
 
 #### Environment Variables
 
@@ -344,11 +363,16 @@ See `.env.example` for the full list. Key variables:
 
 | Variable | Purpose |
 |----------|---------|
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | LLM provider API access (one required) |
-| `BEEPER_USERNAME` / `BEEPER_PASSWORD` | Beeper authentication |
-| `BEEPER_HOMESERVER` | Matrix homeserver (default: `beeper.local`) |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | LLM provider API access (both required at startup) |
+| `BEEPER_EMAIL` / `BEEPER_PASSWORD` | Beeper authentication |
+| `BEEPER_BASE_URL` | Matrix homeserver (default: `https://matrix.beeper.com`) |
 | `BEEPER_RECOVERY_CODE` | Optional, enables server-side key backup |
-| `SLM_ENRICHMENT_ENABLED` | Enable DeBERTa semantic enrichment for ranking (`true`/`false`) |
+| `LANGRAG_LOGIN_SESSION_KEY` | Session-cookie key; required while the login gate is on |
+| `LANGRAG_BOOTSTRAP_ADMIN_EMAIL` / `LANGRAG_BOOTSTRAP_ADMIN_PASSWORD` | First admin account, seeded while no users exist |
+| `LANGRAG_LOGIN_INTERNAL_API_KEY` | Enables the `X-Internal-Key` header for scripted API calls (empty = disabled) |
+| `LANGRAG_LOGIN_ENABLED` | Login gate (`true`); set `false` for local development only |
+| `VISION_ENABLED` | Enables the vision model; required for `enable_image_extraction` |
+| `SLM_ENRICHMENT_ENABLED` | Enable DeBERTa semantic enrichment for ranking (`true`/`false`). Needs the `slm-enrichment` extra (`uv sync --extra slm-enrichment`), which the Docker image does not include |
 | `RANKING_ENABLE_MMR_DIVERSITY` / `RANKING_MMR_LAMBDA` | Server defaults for newsletter discussion-ranking MMR (overridable per request) |
 | `RAG_ENABLE_MMR_DIVERSITY` / `RAG_MMR_LAMBDA` | Server defaults for RAG retrieval MMR (overridable per user and per request) |
 | `MONGODB_URI` | MongoDB connection string |
@@ -363,16 +387,23 @@ See `.env.example` for the full list. Key variables:
 <details>
 <summary><strong>Docker Services</strong></summary>
 
-| Service | Port | Purpose |
-|---------|------|---------|
-| app | 80 (nginx), 8000 (direct) | FastAPI + React frontend |
-| mcp-server | 8765 | MCP server over the RAG corpus (past newsletters + podcast transcripts) |
-| mongodb | 27017 | Database + vector search |
-| langfuse-server | 3001 | LLM observability |
-| grafana | 3000 | Log visualization |
-| n8n | 5678 | Workflow automation (LinkedIn drafts) |
-| prometheus | 9090 | Metrics collection |
-| loki | 3100 | Log aggregation |
+Services with a profile start only when that profile is enabled, e.g. `docker compose --profile batch up -d`.
+
+| Service | Profile | Port | Purpose |
+|---------|---------|------|---------|
+| app | default | 80 (nginx), 8000 (direct) | FastAPI + React frontend |
+| mongodb | default | 27017 | Database + vector search |
+| langfuse-server | default | 3001 | LLM observability |
+| langfuse-db | default | - | Postgres for Langfuse |
+| grafana | default | 3000 | Log visualization |
+| loki | default | 3100 | Log aggregation |
+| promtail | default | - | Ships container logs to Loki |
+| prometheus | default | 9090 | Metrics collection |
+| n8n | default | 5678 | Workflow automation (LinkedIn drafts) |
+| batch-worker | `batch` | - | Background worker for Batch API jobs |
+| mcp-server | `production` | 8765 | Self-hosted MCP server over the RAG corpus (past newsletters + podcast transcripts) |
+| certbot | `production` | - | Let's Encrypt certificate renewal |
+| mongo-backup | `backup` | - | One-shot MongoDB backup job (`docker compose run --rm mongo-backup`) |
 
 </details>
 
@@ -392,6 +423,20 @@ Adding a community takes a few constant definitions and a Docker rebuild:
 #### Or Contact Me
 
 Feel free to [connect](https://www.linkedin.com/in/elad-laor-1b1383250/) if you'd like me to hook this up for you. If you're leading an AI-engineering community, I'll be happy to add it to the system's periodic runs, and generate custom-format newsletters for your community. 
+
+---
+
+## Development
+
+Install the environment with [uv](https://docs.astral.sh/uv/) and run the unit suite (the same command CI runs). Some unit tests need a MongoDB on `localhost:27017`; `docker compose up -d mongodb` provides one.
+
+```bash
+uv sync
+export MONGODB_URI="mongodb://localhost:27017/?directConnection=true" MONGODB_DATABASE=langrag_test
+uv run pytest tests/unit -q
+```
+
+On macOS, `python-olm` builds from source and needs `brew install libolm` first.
 
 ---
 

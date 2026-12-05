@@ -41,7 +41,7 @@ async def test_memory_search_preserves_fused_order():
             return [dict(d) for d in fused]
 
     class FakeCollection:
-        def aggregate(self, pipeline):
+        async def aggregate(self, pipeline):
             return FakeCursor()
 
     results = await hms.hybrid_search_memories(

@@ -147,15 +147,22 @@ Expected: 200 OK response. Check LinkedIn -> Start a post -> Drafts.
 ### End-to-end test
 
 ```bash
+# API routes are login-gated: authenticate with the internal key from .env
+# (LANGRAG_LOGIN_INTERNAL_API_KEY), or run with LANGRAG_LOGIN_ENABLED=false locally
+INTERNAL_KEY=$(grep '^LANGRAG_LOGIN_INTERNAL_API_KEY=' .env | tail -1 | cut -d= -f2-)
+
 curl -X POST "http://localhost:8000/api/generate_periodic_newsletter" \
   -H "Content-Type: application/json" \
+  -H "X-Internal-Key: $INTERNAL_KEY" \
   -d '{
     "start_date": "2025-10-01",
     "end_date": "2025-10-14",
     "data_source_name": "mcp_israel",
     "whatsapp_chat_names_to_include": ["MCP Israel", "MCP Israel #2"],
+    "desired_language_for_summary": "english",
+    "summary_format": "mcp_israel_format",
     "consolidate_chats": true,
-    "create_linkedin_draft": true
+    "output_actions": ["save_local", "send_linkedin"]
   }'
 ```
 
@@ -168,16 +175,18 @@ Check:
 
 ## Usage
 
-Add `"create_linkedin_draft": true` to any newsletter generation API request:
+Add `"send_linkedin"` to `output_actions` in a newsletter generation API request. LinkedIn publishing is allowed only for the `mcp_israel` community; other communities are rejected. (The older `"create_linkedin_draft": true` flag is deprecated and maps to the same action.)
 
 ```json
 {
   "start_date": "2025-10-01",
   "end_date": "2025-10-14",
-  "data_source_name": "langtalks",
-  "whatsapp_chat_names_to_include": ["LangTalks Community", "LangTalks Community 2"],
+  "data_source_name": "mcp_israel",
+  "whatsapp_chat_names_to_include": ["MCP Israel", "MCP Israel #2"],
+  "desired_language_for_summary": "english",
+  "summary_format": "mcp_israel_format",
   "consolidate_chats": true,
-  "create_linkedin_draft": true
+  "output_actions": ["save_local", "send_linkedin"]
 }
 ```
 

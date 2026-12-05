@@ -49,10 +49,9 @@ podcast corpus, accessed through the langrag MCP server.
 
 - A 401/unauthorized error from the tools means a PRESENTED key is wrong or
   revoked (no key at all falls back to keyless access, which needs no setup).
-  Tell the user to run the plugin's `podcast-setup` skill (keys are
-  self-service at https://langrag.ai/podcasts).
+  Tell the user to run the plugin's `podcast-setup` skill, or to unset
+  `LANGRAG_MCP_API_KEY` and use keyless access.
 - A keyless ("per IP") quota error means the free daily keyless budget is
-  exhausted; suggest getting a free key for the higher per-key budget, or
-  retrying after the UTC day rolls over.
+  exhausted; suggest retrying after the UTC day rolls over.
 - A per-key quota/rate-limit error means the key's daily budget is exhausted;
   report it plainly and suggest retrying later.

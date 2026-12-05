@@ -6,7 +6,7 @@ Handles transcription, chunking, and metadata extraction.
 
 Date metadata convention:
   - Filename MUST start with YYYY-MM-DD (e.g., 2026-03-15-episode-title.mp3)
-  - OR data/podcasts/manifest.json provides {"<filename>": {"episode_date": "...", ...}}
+  - OR data/langtalks/podcasts/manifest.json provides {"<filename>": {"episode_date": "...", ...}}
   - Ingestion fails fast if neither source yields a valid episode date.
 """
 
@@ -18,15 +18,40 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from config import get_settings
-from constants import ContentSourceType, DIR_NAME_PODCASTS, PODCAST_SLUG_LANGTALKS
+from constants import (
+    SUPPORTED_AUDIO_EXTENSIONS,
+    ContentSourceType,
+    DIR_NAME_DATA,
+    DIR_NAME_PODCAST_TRANSCRIPTS,
+    DIR_NAME_PODCASTS,
+    PODCAST_REGISTRY,
+    PODCAST_SLUG_LANGTALKS,
+    TranscriptionProvider,
+)
 from rag.chunking.transcript_chunker import TranscriptChunker
 from rag.sources.base import ContentChunk, ContentSourceInterface
 from rag.transcription.factory import TranscriptionProviderFactory
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".webm"}
-PODCAST_DATA_DIR = Path("data") / DIR_NAME_PODCASTS
+# Re-exported from constants so existing importers of this module keep working;
+# the canonical definition lives in constants.py now that the feed layer needs it
+# too (a source module should not be the home of a shared constant).
+__all__ = ["PODCAST_DATA_DIR", "PODCAST_MANIFEST_FILENAME", "SUPPORTED_AUDIO_EXTENSIONS", "PodcastSource", "podcast_data_dir", "transcript_language"]
+
+
+def podcast_data_dir(community: str = PODCAST_SLUG_LANGTALKS) -> Path:
+    """Community-scoped podcast assets dir: data/{community}/podcasts."""
+    return Path(DIR_NAME_DATA) / community / DIR_NAME_PODCASTS
+
+
+def transcript_language(slug: str) -> str:
+    """Spoken language of a show's transcripts: the registry's, else the configured default."""
+    show = PODCAST_REGISTRY.get(slug)
+    return show.language if show else get_settings().rag.local_transcripts_language
+
+
+PODCAST_DATA_DIR = podcast_data_dir()
 PODCAST_MANIFEST_FILENAME = "manifest.json"
 _FILENAME_DATE_PATTERN = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 
@@ -45,13 +70,28 @@ class PodcastSource(ContentSourceInterface):
 
     source_type = ContentSourceType.PODCAST
 
-    def __init__(self) -> None:
+    def __init__(self, podcast_slug: str = PODCAST_SLUG_LANGTALKS) -> None:
         settings = get_settings().rag
+        self._podcast_slug = podcast_slug
+        # Per-show asset dir. Every path this source touches (audio, manifest)
+        # hangs off this, so a PodcastSource("foo") reads data/foo/podcasts/.
+        self._data_dir = podcast_data_dir(podcast_slug)
         self._chunker = TranscriptChunker(
             chunk_size=settings.podcast_chunk_size,
             chunk_overlap=settings.podcast_chunk_overlap,
         )
-        self._transcription_provider = TranscriptionProviderFactory.create()
+        # For the local (pre-computed transcript) provider, transcripts live
+        # under the show's own dir; thread that per-slug path in so a non-default
+        # show resolves its own transcripts rather than the langtalks default.
+        if settings.transcription_provider == TranscriptionProvider.LOCAL:
+            from rag.transcription.local_transcripts import LocalTranscriptsProvider
+
+            self._transcription_provider = LocalTranscriptsProvider(
+                transcripts_dir=str(self._data_dir / DIR_NAME_PODCAST_TRANSCRIPTS),
+                language=transcript_language(podcast_slug),
+            )
+        else:
+            self._transcription_provider = TranscriptionProviderFactory.create()
 
     def canonical_source_id(self, source_id: str) -> str:
         """Chunks are stamped with uuid5(resolved audio path), not the raw path.
@@ -68,7 +108,7 @@ class PodcastSource(ContentSourceInterface):
         Transcribe and chunk a podcast audio file.
 
         Args:
-            source_id: Path to the audio file (absolute or relative to data/podcasts/)
+            source_id: Path to the audio file (absolute or relative to data/langtalks/podcasts/)
             **kwargs:
                 title: Optional episode title (defaults to filename stem)
                 episode_date: Optional ISO date string overriding filename/manifest
@@ -88,14 +128,11 @@ class PodcastSource(ContentSourceInterface):
         manifest_entry = self._load_manifest_entry(audio_path)
 
         title = kwargs.get("title") or manifest_entry.get("title") or audio_path.stem
-        podcast_slug = kwargs.get("podcast_slug") or manifest_entry.get("podcast_slug") or PODCAST_SLUG_LANGTALKS
+        podcast_slug = kwargs.get("podcast_slug") or manifest_entry.get("podcast_slug") or self._podcast_slug
         explicit_episode_date = kwargs.get("episode_date") or manifest_entry.get("episode_date")
         episode_date = self._resolve_episode_date(audio_path, explicit_episode_date)
 
-        logger.info(
-            f"Extracting podcast source: {audio_path.name}, title={title}, "
-            f"episode_date={episode_date.date().isoformat()}"
-        )
+        logger.info(f"Extracting podcast source: {audio_path.name}, title={title}, episode_date={episode_date.date().isoformat()}")
 
         transcription = await self._transcription_provider.transcribe(str(audio_path))
 
@@ -127,27 +164,26 @@ class PodcastSource(ContentSourceInterface):
         for chunk in chunks:
             chunk.podcast_slug = podcast_slug
 
-        logger.info(
-            f"Podcast extraction complete: {audio_path.name} -> {len(chunks)} chunks "
-            f"(podcast_slug={podcast_slug})"
-        )
+        logger.info(f"Podcast extraction complete: {audio_path.name} -> {len(chunks)} chunks (podcast_slug={podcast_slug})")
         return chunks
 
     async def list_sources(self) -> list[dict]:
-        """List audio files in the data/podcasts/ directory."""
+        """List audio files in this show's data/{slug}/podcasts/ directory."""
         sources = []
-        if not PODCAST_DATA_DIR.exists():
-            logger.warning(f"Podcast directory does not exist: {PODCAST_DATA_DIR}")
+        if not self._data_dir.exists():
+            logger.warning(f"Podcast directory does not exist: {self._data_dir}")
             return sources
 
-        for audio_file in sorted(PODCAST_DATA_DIR.iterdir()):
+        for audio_file in sorted(self._data_dir.iterdir()):
             if audio_file.suffix.lower() in SUPPORTED_AUDIO_EXTENSIONS:
-                sources.append({
-                    "source_id": str(audio_file),
-                    "title": audio_file.stem,
-                    "filename": audio_file.name,
-                    "size_bytes": audio_file.stat().st_size,
-                })
+                sources.append(
+                    {
+                        "source_id": str(audio_file),
+                        "title": audio_file.stem,
+                        "filename": audio_file.name,
+                        "size_bytes": audio_file.stat().st_size,
+                    }
+                )
 
         return sources
 
@@ -163,29 +199,27 @@ class PodcastSource(ContentSourceInterface):
             "extension": audio_path.suffix,
         }
 
-    @staticmethod
-    def _resolve_audio_path(source_id: str) -> Path:
-        """Resolve source_id to an absolute Path, checking existence."""
+    def _resolve_audio_path(self, source_id: str) -> Path:
+        """Resolve source_id to an absolute Path, checking existence.
+
+        A bare filename resolves against this show's data/{slug}/podcasts/ dir.
+        """
         path = Path(source_id)
         if path.is_absolute() and path.exists():
             return path
 
-        relative_path = PODCAST_DATA_DIR / source_id
+        relative_path = self._data_dir / source_id
         if relative_path.exists():
             return relative_path
 
         if path.exists():
             return path
 
-        raise FileNotFoundError(
-            f"Audio file not found: '{source_id}'. "
-            f"Searched: {source_id}, {relative_path}"
-        )
+        raise FileNotFoundError(f"Audio file not found: '{source_id}'. Searched: {source_id}, {relative_path}")
 
-    @staticmethod
-    def _load_manifest_entry(audio_path: Path) -> dict:
-        """Load this episode's entry from data/podcasts/manifest.json, if present."""
-        manifest_path = PODCAST_DATA_DIR / PODCAST_MANIFEST_FILENAME
+    def _load_manifest_entry(self, audio_path: Path) -> dict:
+        """Load this episode's entry from data/{slug}/podcasts/manifest.json, if present."""
+        manifest_path = self._data_dir / PODCAST_MANIFEST_FILENAME
         if not manifest_path.exists():
             return {}
 
@@ -193,14 +227,11 @@ class PodcastSource(ContentSourceInterface):
             with open(manifest_path) as f:
                 manifest = json.load(f)
         except (json.JSONDecodeError, OSError) as e:
-            raise ValueError(
-                f"Podcast manifest at {manifest_path} is unreadable: {e}"
-            ) from e
+            raise ValueError(f"Podcast manifest at {manifest_path} is unreadable: {e}") from e
 
         return manifest.get(audio_path.name, {})
 
-    @staticmethod
-    def _resolve_episode_date(audio_path: Path, explicit_date: str | None) -> datetime:
+    def _resolve_episode_date(self, audio_path: Path, explicit_date: str | None) -> datetime:
         """Resolve an episode date from explicit override or filename prefix.
 
         Fail-fast: every podcast chunk MUST be tagged with the episode date so that
@@ -211,24 +242,15 @@ class PodcastSource(ContentSourceInterface):
                 parsed = datetime.fromisoformat(explicit_date)
                 return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
             except ValueError as e:
-                raise ValueError(
-                    f"Podcast {audio_path.name}: explicit episode_date '{explicit_date}' "
-                    f"is not a valid ISO date"
-                ) from e
+                raise ValueError(f"Podcast {audio_path.name}: explicit episode_date '{explicit_date}' is not a valid ISO date") from e
 
         match = _FILENAME_DATE_PATTERN.match(audio_path.stem)
         if not match:
-            raise ValueError(
-                f"Podcast {audio_path.name}: cannot derive episode date. Either rename to "
-                f"'YYYY-MM-DD-<title>{audio_path.suffix}' or add an entry to "
-                f"{PODCAST_DATA_DIR / PODCAST_MANIFEST_FILENAME} with 'episode_date'."
-            )
+            raise ValueError(f"Podcast {audio_path.name}: cannot derive episode date. Either rename to 'YYYY-MM-DD-<title>{audio_path.suffix}' or add an entry to {self._data_dir / PODCAST_MANIFEST_FILENAME} with 'episode_date'.")
 
         try:
             parsed = datetime.fromisoformat(match.group(1))
         except ValueError as e:
-            raise ValueError(
-                f"Podcast {audio_path.name}: filename date '{match.group(1)}' is invalid"
-            ) from e
+            raise ValueError(f"Podcast {audio_path.name}: filename date '{match.group(1)}' is invalid") from e
 
         return parsed.replace(tzinfo=UTC)

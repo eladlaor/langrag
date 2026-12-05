@@ -121,11 +121,11 @@ def test_langfuse_remote_override_parks_local_stack():
     assert services["langfuse-server"]["profiles"] == [PARKED_PROFILE], "override must park langfuse-server under the never profile"
     assert services["langfuse-db"]["profiles"] == [PARKED_PROFILE], "override must park langfuse-db under the never profile"
 
+    # The remote Langfuse box was decommissioned: the overlay hard-disables tracing
+    # instead of repointing LANGFUSE_HOST at it.
     for svc in ("app", MCP_SERVICE_NAME):
         env = services[svc]["environment"]
-        joined = "\n".join(f"{k}={v}" for k, v in env.items()) if isinstance(env, dict) else "\n".join(env)
-        assert "LANGFUSE_HOST" in joined, f"{svc} must set LANGFUSE_HOST in the remote override"
-        assert "LANGFUSE_HOST:?" in joined or "LANGFUSE_HOST:?" in joined.replace("${", "").replace("}", ""), f"{svc} LANGFUSE_HOST must be a required (:?) env var in the remote override"
+        assert str(env["LANGFUSE_ENABLED"]).lower() == "false", f"{svc} must hard-disable Langfuse in the override"
 
 
 def test_dockerfile_single_uvicorn_worker():
