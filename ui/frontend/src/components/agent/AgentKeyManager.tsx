@@ -14,6 +14,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "../shared/PageHeader";
 import { Alert, Button, Card, Form, Spinner, Table } from "react-bootstrap";
 
 import { agentKeysApi, ApiError } from "../../services/api";
@@ -94,8 +95,12 @@ export const AgentKeyManager: React.FC = () => {
 
   return (
     <div className="d-flex flex-column gap-4">
+      <PageHeader
+        title="Agent"
+        description="Chat with the LangRAG agent over your own ingested content."
+      />
       <Card>
-        <Card.Header>Agent API keys</Card.Header>
+        <Card.Header>API keys</Card.Header>
         <Card.Body>
           <p className="text-muted">
             The agent chat authenticates with a personal API key. Generate one

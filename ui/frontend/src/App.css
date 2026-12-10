@@ -46,7 +46,7 @@
   left: 0;
   width: 100%;
   height: 100%;
-  background-color: rgba(0, 0, 0, 0.6);
+  background-color: rgba(17, 33, 26, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -56,9 +56,9 @@
 
 /* Modal container */
 .diagnostic-modal {
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  background: var(--paper-raised);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   width: 90%;
   max-width: 900px;
   max-height: 85vh;
@@ -72,10 +72,10 @@
   justify-content: space-between;
   align-items: center;
   padding: 20px 24px;
-  border-bottom: 1px solid #e9ecef;
+  border-bottom: 1px solid var(--rule);
   position: sticky;
   top: 0;
-  background: white;
+  background: var(--paper-raised);
   z-index: 10;
 }
 
@@ -83,7 +83,7 @@
   margin: 0;
   font-size: 1.5rem;
   font-weight: 600;
-  color: #212529;
+  color: var(--ink);
 }
 
 .close-button {
@@ -91,7 +91,7 @@
   border: none;
   font-size: 2rem;
   line-height: 1;
-  color: #6c757d;
+  color: var(--ink-faint);
   cursor: pointer;
   padding: 0;
   width: 32px;
@@ -104,15 +104,15 @@
 }
 
 .close-button:hover {
-  background-color: #f8f9fa;
-  color: #212529;
+  background-color: var(--paper-sunk);
+  color: var(--ink);
 }
 
 /* Summary section */
 .diagnostic-summary {
   padding: 20px 24px;
-  background-color: #f8f9fa;
-  border-bottom: 1px solid #e9ecef;
+  background-color: var(--paper-sunk);
+  border-bottom: 1px solid var(--rule);
 }
 
 .severity-badges {
@@ -133,26 +133,26 @@
 }
 
 .severity-badge.critical {
-  background-color: #fee;
-  color: #dc3545;
-  border: 1px solid #f5c2c7;
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger-soft);
 }
 
 .severity-badge.warning {
-  background-color: #fff3cd;
-  color: #856404;
-  border: 1px solid #ffeaa7;
+  background-color: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-soft);
 }
 
 .severity-badge.info {
-  background-color: #cfe2ff;
-  color: #084298;
-  border: 1px solid #9ec5fe;
+  background-color: var(--info-soft);
+  color: var(--info);
+  border: 1px solid var(--info-soft);
 }
 
 .executive-summary {
   margin: 0;
-  color: #495057;
+  color: var(--ink-soft);
   line-height: 1.6;
   font-size: 0.95rem;
 }
@@ -160,7 +160,7 @@
 /* Diagnostic sections */
 .diagnostic-section {
   padding: 20px 24px;
-  border-bottom: 1px solid #e9ecef;
+  border-bottom: 1px solid var(--rule);
 }
 
 .diagnostic-section:last-child {
@@ -171,7 +171,7 @@
   font-size: 1.125rem;
   font-weight: 600;
   margin-bottom: 16px;
-  color: #212529;
+  color: var(--ink);
 }
 
 /* Issues list */
@@ -183,25 +183,25 @@
 
 .issue-item {
   background: #fff;
-  border: 1px solid #dee2e6;
-  border-left: 4px solid #6c757d;
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--ink-faint);
   border-radius: 4px;
   padding: 12px 16px;
 }
 
 .issue-item.critical {
-  border-left-color: #dc3545;
-  background-color: #fff5f5;
+  border-left-color: var(--danger);
+  background-color: var(--danger-soft);
 }
 
 .issue-item.warning {
-  border-left-color: #ffc107;
-  background-color: #fffbf0;
+  border-left-color: var(--warning);
+  background-color: var(--warning-soft);
 }
 
 .issue-item.info {
-  border-left-color: #0dcaf0;
-  background-color: #f0f9ff;
+  border-left-color: var(--info);
+  background-color: var(--info-soft);
 }
 
 .issue-header {
@@ -218,16 +218,16 @@
 
 .issue-category {
   font-weight: 600;
-  color: #495057;
+  color: var(--ink-soft);
 }
 
 .issue-node {
-  color: #6c757d;
+  color: var(--ink-faint);
   font-style: italic;
 }
 
 .issue-message {
-  color: #212529;
+  color: var(--ink);
   line-height: 1.5;
   margin-bottom: 8px;
 }
@@ -238,7 +238,7 @@
 
 .issue-details summary {
   cursor: pointer;
-  color: #0d6efd;
+  color: var(--accent);
   font-size: 0.875rem;
   font-weight: 500;
   user-select: none;
@@ -249,14 +249,14 @@
 }
 
 .issue-details pre {
-  background-color: #f8f9fa;
-  border: 1px solid #dee2e6;
+  background-color: var(--paper-sunk);
+  border: 1px solid var(--rule);
   border-radius: 4px;
   padding: 12px;
   margin-top: 8px;
   font-size: 0.8125rem;
   overflow-x: auto;
-  color: #212529;
+  color: var(--ink);
 }
 
 /* Recommendations list */
@@ -269,11 +269,11 @@
 .recommendations-list li {
   padding: 8px 0;
   line-height: 1.6;
-  color: #495057;
+  color: var(--ink-soft);
 }
 
 .recommendations-list li::marker {
-  color: #0d6efd;
+  color: var(--accent);
   font-weight: bold;
 }
 
@@ -287,11 +287,11 @@
 .patterns-list li {
   padding: 8px 0;
   line-height: 1.6;
-  color: #495057;
+  color: var(--ink-soft);
 }
 
 .patterns-list li::marker {
-  color: #6c757d;
+  color: var(--ink-faint);
 }
 
 /* Clean state */
@@ -309,11 +309,11 @@
   font-size: 1.5rem;
   font-weight: 600;
   margin-bottom: 8px;
-  color: #198754;
+  color: var(--success);
 }
 
 .diagnostic-clean p {
-  color: #6c757d;
+  color: var(--ink-faint);
   margin: 0;
 }
 
@@ -328,8 +328,8 @@
 .spinner {
   width: 40px;
   height: 40px;
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid #0d6efd;
+  border: 4px solid var(--rule);
+  border-top: 4px solid var(--accent);
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }
@@ -346,7 +346,7 @@
 }
 
 .diagnostic-error p {
-  color: #dc3545;
+  color: var(--danger);
   font-weight: 500;
   margin: 0;
 }

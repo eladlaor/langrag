@@ -5,6 +5,7 @@
  */
 
 import React, { useState, useCallback, useEffect } from "react";
+import { PageHeader } from "../shared/PageHeader";
 import { Card, Alert } from "react-bootstrap";
 import { RAGMessage } from "../../types/rag";
 import { useRAGChat } from "../../hooks/useRAGChat";
@@ -73,14 +74,17 @@ export const RAGChatPage: React.FC = () => {
 
   return (
     <div className="d-flex flex-column" style={{ height: "calc(100vh - 250px)" }}>
-      <div className="d-flex justify-content-between align-items-center mb-3">
+      <PageHeader
+        title="Knowledge chat"
+        description="Ask questions across ingested podcasts, newsletters and chat history. Answers cite their sources."
+        actions={
+          <button className="btn btn-outline-secondary btn-sm" onClick={handleNewChat}>
+            New chat
+          </button>
+        }
+      />
+      <div className="mb-3">
         <SourceSelector selected={contentSources} onChange={setContentSources} />
-        <button
-          className="btn btn-outline-secondary btn-sm"
-          onClick={handleNewChat}
-        >
-          New Chat
-        </button>
       </div>
 
       <Card className="flex-grow-1 d-flex flex-column">

@@ -3,6 +3,7 @@
  */
 
 import React, { useState } from "react";
+import { PageHeader } from "./shared/PageHeader";
 import { Form, Button, Row, Col, Alert, Spinner } from "react-bootstrap";
 import { useForm } from "react-hook-form";
 import { ChatSelector } from "./shared/ChatSelector";
@@ -245,6 +246,10 @@ export const PeriodicNewsletterForm: React.FC<PeriodicNewsletterFormProps> = ({ 
   // Default: Showing form
   return (
     <Form onSubmit={handleSubmit(onSubmit)}>
+      <PageHeader
+        title="Generate a newsletter"
+        description="Pick a date range and the chats to summarize. Runs stream progress below."
+      />
       {error && <Alert variant="danger">{error}</Alert>}
 
       <Row>

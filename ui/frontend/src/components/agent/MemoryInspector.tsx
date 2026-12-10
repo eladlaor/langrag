@@ -78,7 +78,7 @@ export const MemoryInspector: React.FC<Props> = ({ apiKey, namespace }) => {
     <div data-testid="memory-inspector">
       <h3 style={{ marginTop: 0 }}>What I remember about you</h3>
       {error && (
-        <div style={{ color: "#dc2626" }} data-testid="memory-error">
+        <div style={{ color: "var(--danger)" }} data-testid="memory-error">
           {error}
         </div>
       )}
@@ -91,7 +91,7 @@ export const MemoryInspector: React.FC<Props> = ({ apiKey, namespace }) => {
             data-testid={`memory-item-${m.memory_id}`}
             style={{
               padding: "8px 0",
-              borderBottom: "1px solid #e5e7eb",
+              borderBottom: "1px solid var(--rule)",
               display: "flex",
               alignItems: "center",
               gap: 8,
@@ -102,7 +102,7 @@ export const MemoryInspector: React.FC<Props> = ({ apiKey, namespace }) => {
                 fontSize: 11,
                 padding: "2px 6px",
                 borderRadius: 8,
-                backgroundColor: "#f3f4f6",
+                backgroundColor: "var(--paper-sunk)",
                 fontFamily: "monospace",
               }}
             >

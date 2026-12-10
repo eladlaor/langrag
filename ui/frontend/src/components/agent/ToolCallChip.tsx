@@ -13,9 +13,9 @@ interface Props {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  running: "#6b7280",
-  success: "#16a34a",
-  error: "#dc2626",
+  running: "var(--ink-faint)",
+  success: "var(--success)",
+  error: "var(--danger)",
 };
 
 export const ToolCallChip: React.FC<Props> = ({ state }) => {
@@ -27,8 +27,8 @@ export const ToolCallChip: React.FC<Props> = ({ state }) => {
         padding: "2px 8px",
         margin: "2px 4px 2px 0",
         borderRadius: 12,
-        backgroundColor: "#f3f4f6",
-        border: `1px solid ${STATUS_COLOR[state.status] || "#d1d5db"}`,
+        backgroundColor: "var(--paper-sunk)",
+        border: `1px solid ${STATUS_COLOR[state.status] || "var(--rule-strong)"}`,
         fontSize: 12,
         fontFamily: "monospace",
       }}

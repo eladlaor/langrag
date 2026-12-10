@@ -140,20 +140,20 @@ export const AgentChat: React.FC<Props> = ({ apiKey }) => {
           flex: "0 0 50%",
           display: "flex",
           flexDirection: "column",
-          borderRight: "1px solid #e5e7eb",
+          borderRight: "1px solid var(--rule)",
         }}
       >
         <div
           style={{
             padding: "8px 16px",
-            borderBottom: "1px solid #e5e7eb",
+            borderBottom: "1px solid var(--rule)",
             display: "flex",
             alignItems: "center",
             gap: 8,
           }}
         >
           <strong>Agent</strong>
-          <span style={{ color: "#6b7280", fontSize: 12 }}>
+          <span style={{ color: "var(--ink-faint)", fontSize: 12 }}>
             {sessions.length} session{sessions.length === 1 ? "" : "s"}
           </span>
           <div style={{ marginLeft: "auto" }}>
@@ -176,7 +176,7 @@ export const AgentChat: React.FC<Props> = ({ apiKey }) => {
               key={i}
               style={{
                 marginBottom: 12,
-                color: t.role === "user" ? "#111827" : "#1f2937",
+                color: t.role === "user" ? "var(--ink)" : "var(--ink)",
               }}
             >
               <strong>{t.role === "user" ? "You" : "Agent"}:</strong>{" "}
@@ -189,14 +189,14 @@ export const AgentChat: React.FC<Props> = ({ apiKey }) => {
                 <ToolCallChip key={tc.call_id} state={tc} />
               ))}
               {state.assistantText && (
-                <div style={{ color: "#1f2937" }}>
+                <div style={{ color: "var(--ink)" }}>
                   <strong>Agent:</strong> {state.assistantText}
                 </div>
               )}
             </div>
           )}
           {state.error && (
-            <div data-testid="stream-error" style={{ color: "#dc2626" }}>
+            <div data-testid="stream-error" style={{ color: "var(--danger)" }}>
               Error: {state.error}
             </div>
           )}
@@ -205,7 +205,7 @@ export const AgentChat: React.FC<Props> = ({ apiKey }) => {
         <div
           style={{
             padding: 12,
-            borderTop: "1px solid #e5e7eb",
+            borderTop: "1px solid var(--rule)",
             display: "flex",
             gap: 8,
           }}

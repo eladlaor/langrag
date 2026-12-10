@@ -51,7 +51,7 @@ export const InterruptDialog: React.FC<Props> = ({
         <p>The agent wants to perform a destructive action:</p>
         <pre
           style={{
-            backgroundColor: "#f3f4f6",
+            backgroundColor: "var(--paper-sunk)",
             padding: 12,
             borderRadius: 4,
             fontSize: 12,
