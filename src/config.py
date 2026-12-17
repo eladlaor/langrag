@@ -538,7 +538,7 @@ class RAGSettings(BaseSettings):
     podcast_job_max_attempts: int = Field(default=3, description="Attempts before an episode is failed terminally, so a permanently broken file cannot cycle through the queue forever.")
 
     # Transcription
-    transcription_provider: str = Field(default="openai", description="Transcription provider: 'openai' (Whisper API) or 'local' (pre-computed speaker-diarized transcripts from data/langtalks/podcasts/transcripts/, produced by the extract-podcasts pipeline; fail-fast if missing)")
+    transcription_provider: str = Field(default="openai", description="Transcription provider for episodes with no transcript on disk: 'openai' (Whisper API) or 'local' (pre-computed speaker-diarized transcripts under data/{slug}/podcasts/transcripts/, produced by the extract-podcasts pipeline; fail-fast if missing). An episode whose transcripts/<audio-stem>/segments.json already exists (a publisher SRT stored by episode sync, or offline ASR output) always uses it, whatever this is set to.")
     local_transcripts_dir: str = Field(default="data/langtalks/podcasts/transcripts", description="Default (LangTalks) directory holding pre-computed per-episode transcript folders (segments.json + turns.json) for the 'local' transcription provider. Used only as the provider's standalone default; multi-show ingestion goes through PodcastSource, which builds a per-slug LocalTranscriptsProvider pointing at data/{slug}/podcasts/transcripts so non-langtalks shows resolve their own transcripts.")
     local_transcripts_language: str = Field(default="he", description="Language code stamped on transcripts loaded by the 'local' transcription provider")
     whisper_model: str = Field(default="whisper-1", description="OpenAI Whisper model name")

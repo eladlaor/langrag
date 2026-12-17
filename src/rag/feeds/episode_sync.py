@@ -16,16 +16,23 @@ date-scoped retrieval to work. The full convention is:
 Idempotency keys on the "YYYY-MM-DD-<number>" prefix rather than the whole
 filename, so a show that lightly edits an episode title later does not cause a
 re-download of audio that is already ingested.
+
+When the feed advertises a publisher transcript (<podcast:transcript>, SRT),
+it is stored as transcripts/<audio-stem>/segments.json, which PodcastSource
+reads instead of running ASR. The transcript is fetched before the audio, so a
+failed fetch leaves nothing on disk for the next poll to skip; audio already on
+disk without a transcript gets one backfilled.
 """
 
 import json
 import logging
 import re
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from constants import (
+    DIR_NAME_PODCAST_TRANSCRIPTS,
     PODCAST_DOWNLOAD_CHUNK_BYTES,
     PODCAST_FEED_FETCH_TIMEOUT_SECONDS,
     PODCAST_FEED_USER_AGENT,
@@ -33,6 +40,8 @@ from constants import (
 )
 from rag.feeds.rss_client import FeedEpisode
 from rag.sources.podcast_source import PODCAST_MANIFEST_FILENAME, podcast_data_dir
+from rag.transcription.local_transcripts import SEGMENTS_FILENAME
+from rag.transcription.published_transcripts import fetch_published_transcript
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +69,8 @@ class SyncResult:
     slug: str
     downloaded: list[str]
     skipped: list[str]
+    # Audio filenames whose publisher transcript was stored during this pass.
+    transcripts_fetched: list[str] = field(default_factory=list)
 
     @property
     def has_new_episodes(self) -> bool:
@@ -88,11 +99,30 @@ def episode_filename(episode: FeedEpisode) -> str:
     return f"{date}-{episode.episode_number}-{slugify_title(episode.title_without_number)}{episode.audio_extension}"
 
 
-def _existing_prefixes(directory: Path) -> set[str]:
-    """Identity prefixes of audio already on disk, for the skip check."""
+def _existing_audio(directory: Path) -> dict[str, str]:
+    """Audio already on disk, keyed by identity prefix, for the skip check."""
     if not directory.exists():
-        return set()
-    return {f.name[:_DATE_PREFIX_LENGTH] for f in directory.iterdir() if f.suffix.lower() in SUPPORTED_AUDIO_EXTENSIONS}
+        return {}
+    return {f.name[:_DATE_PREFIX_LENGTH]: f.name for f in directory.iterdir() if f.suffix.lower() in SUPPORTED_AUDIO_EXTENSIONS}
+
+
+def _store_published_transcript(episode: FeedEpisode, directory: Path, audio_filename: str) -> bool:
+    """Store the episode's publisher transcript next to its audio, if it has one.
+
+    Returns True when a transcript was fetched; False when the feed offers none
+    or segments.json already exists (it is never re-fetched).
+
+    Raises:
+        RuntimeError: the advertised transcript could not be fetched or parsed.
+    """
+    if not episode.transcript_url:
+        return False
+    episode_dir = directory / DIR_NAME_PODCAST_TRANSCRIPTS / Path(audio_filename).stem
+    if (episode_dir / SEGMENTS_FILENAME).is_file():
+        return False
+    logger.info(f"Fetching publisher transcript: title={episode.title!r} -> {episode_dir.name}")
+    fetch_published_transcript(episode.transcript_url, episode_dir)
+    return True
 
 
 def _load_manifest(manifest_path: Path) -> dict:
@@ -140,25 +170,32 @@ def sync_episodes(slug: str, episodes: list[FeedEpisode], limit: int | None = No
 
     Raises:
         ValueError: the manifest exists but cannot be read.
+        RuntimeError: an advertised publisher transcript could not be fetched.
         Exception: propagated from a failed download, after cleanup.
     """
     directory = podcast_data_dir(slug)
     directory.mkdir(parents=True, exist_ok=True)
     manifest_path = directory / PODCAST_MANIFEST_FILENAME
     manifest = _load_manifest(manifest_path)
-    existing = _existing_prefixes(directory)
+    existing = _existing_audio(directory)
 
     downloaded: list[str] = []
     skipped: list[str] = []
+    transcripts_fetched: list[str] = []
 
     for episode in episodes[:limit] if limit else episodes:
         date = episode.published_at.date().isoformat()
         identity = f"{date}-{episode.episode_number}"
-        if any(prefix.startswith(identity) for prefix in existing):
+        existing_audio = next((name for prefix, name in existing.items() if prefix.startswith(identity)), None)
+        if existing_audio:
+            if _store_published_transcript(episode, directory, existing_audio):
+                transcripts_fetched.append(existing_audio)
             skipped.append(episode.title)
             continue
 
         filename = episode_filename(episode)
+        if _store_published_transcript(episode, directory, filename):
+            transcripts_fetched.append(filename)
         logger.info(f"Downloading episode: slug={slug}, title={episode.title!r} -> {filename}")
         _download(episode.audio_url, directory / filename)
 
@@ -168,12 +205,15 @@ def sync_episodes(slug: str, episodes: list[FeedEpisode], limit: int | None = No
             MANIFEST_KEY_PODCAST_SLUG: slug,
         }
         downloaded.append(filename)
-        existing.add(filename[:_DATE_PREFIX_LENGTH])
+        existing[filename[:_DATE_PREFIX_LENGTH]] = filename
 
     if downloaded:
         # Written only when something changed, so a no-op sync leaves the file
         # (and its mtime) untouched.
         manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    logger.info(f"Episode sync complete: slug={slug}, downloaded={len(downloaded)}, skipped={len(skipped)}")
-    return SyncResult(slug=slug, downloaded=downloaded, skipped=skipped)
+    logger.info(
+        f"Episode sync complete: slug={slug}, downloaded={len(downloaded)}, skipped={len(skipped)}, "
+        f"transcripts_fetched={len(transcripts_fetched)}"
+    )
+    return SyncResult(slug=slug, downloaded=downloaded, skipped=skipped, transcripts_fetched=transcripts_fetched)

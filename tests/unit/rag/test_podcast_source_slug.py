@@ -11,7 +11,7 @@ import pytest
 
 from constants import PODCAST_SLUG_LANGTALKS
 from rag.sources.base import ContentChunk
-from rag.sources.podcast_source import PodcastSource
+from rag.sources.podcast_source import PodcastSource, podcast_data_dir
 
 
 def _chunk(i: int) -> ContentChunk:
@@ -44,6 +44,7 @@ def source(monkeypatch):
     src._chunker = _Chunker()
     src._transcription_provider = _Transcriber()
     src._podcast_slug = PODCAST_SLUG_LANGTALKS
+    src._data_dir = podcast_data_dir(PODCAST_SLUG_LANGTALKS)
 
     monkeypatch.setattr(PodcastSource, "_resolve_audio_path", lambda self, sid: __import__("pathlib").Path("2026-03-01-ep.mp3"))
     monkeypatch.setattr(PodcastSource, "_load_manifest_entry", lambda self, p: {})

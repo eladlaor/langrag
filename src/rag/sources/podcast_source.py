@@ -31,6 +31,8 @@ from constants import (
 from rag.chunking.transcript_chunker import TranscriptChunker
 from rag.sources.base import ContentChunk, ContentSourceInterface
 from rag.transcription.factory import TranscriptionProviderFactory
+from rag.transcription.interface import TranscriptionProviderInterface
+from rag.transcription.local_transcripts import SEGMENTS_FILENAME, LocalTranscriptsProvider
 
 logger = logging.getLogger(__name__)
 
@@ -80,18 +82,34 @@ class PodcastSource(ContentSourceInterface):
             chunk_size=settings.podcast_chunk_size,
             chunk_overlap=settings.podcast_chunk_overlap,
         )
-        # For the local (pre-computed transcript) provider, transcripts live
-        # under the show's own dir; thread that per-slug path in so a non-default
-        # show resolves its own transcripts rather than the langtalks default.
+        # Used only for episodes with no transcript on disk (see _provider_for).
+        # For the local provider, transcripts live under the show's own dir, so
+        # a non-default show resolves its own transcripts, not the langtalks ones.
         if settings.transcription_provider == TranscriptionProvider.LOCAL:
-            from rag.transcription.local_transcripts import LocalTranscriptsProvider
-
-            self._transcription_provider = LocalTranscriptsProvider(
-                transcripts_dir=str(self._data_dir / DIR_NAME_PODCAST_TRANSCRIPTS),
-                language=transcript_language(podcast_slug),
-            )
+            self._transcription_provider = self._local_provider()
         else:
             self._transcription_provider = TranscriptionProviderFactory.create()
+
+    def _local_provider(self) -> LocalTranscriptsProvider:
+        """Provider reading this show's transcripts/<audio-stem>/segments.json."""
+        return LocalTranscriptsProvider(
+            transcripts_dir=str(self._data_dir / DIR_NAME_PODCAST_TRANSCRIPTS),
+            language=transcript_language(self._podcast_slug),
+        )
+
+    def _provider_for(self, audio_path: Path) -> TranscriptionProviderInterface:
+        """Pick the transcription provider for one episode.
+
+        A transcript already on disk (publisher SRT stored by episode sync, or
+        the offline ASR pipeline's output) always wins: it is free, and running
+        paid ASR over it would only duplicate it. Otherwise the configured
+        provider runs.
+        """
+        segments_path = self._data_dir / DIR_NAME_PODCAST_TRANSCRIPTS / audio_path.stem / SEGMENTS_FILENAME
+        if segments_path.is_file():
+            logger.info(f"Using transcript on disk for {audio_path.name}: {segments_path}")
+            return self._local_provider()
+        return self._transcription_provider
 
     def canonical_source_id(self, source_id: str) -> str:
         """Chunks are stamped with uuid5(resolved audio path), not the raw path.
@@ -134,7 +152,7 @@ class PodcastSource(ContentSourceInterface):
 
         logger.info(f"Extracting podcast source: {audio_path.name}, title={title}, episode_date={episode_date.date().isoformat()}")
 
-        transcription = await self._transcription_provider.transcribe(str(audio_path))
+        transcription = await self._provider_for(audio_path).transcribe(str(audio_path))
 
         episode_id = kwargs.get("episode_id", str(uuid.uuid5(uuid.NAMESPACE_URL, str(audio_path))))
 
