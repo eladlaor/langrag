@@ -7,10 +7,12 @@ Follows the same pattern as src/utils/embedding/interface.py.
 
 from abc import ABC, abstractmethod
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
 from constants import ContentSourceType
+from custom_types.field_keys import RAGChunkKeys
 
 
 class ContentChunk(BaseModel):
@@ -63,6 +65,15 @@ class ContentSourceInterface(ABC):
         refresh target the right documents; the default is identity.
         """
         return source_id
+
+    def existing_chunks_filter(self, source_id: str) -> dict[str, Any]:
+        """Mongo filter matching the chunks already stored for this source.
+
+        The pipeline's idempotency check and force-refresh delete both use it.
+        The default keys on the stored source_id; a source whose stored id is
+        not stable across runs MUST override it with a filter on real identity.
+        """
+        return {RAGChunkKeys.SOURCE_ID: self.canonical_source_id(source_id)}
 
     @abstractmethod
     async def extract(self, source_id: str, **kwargs) -> list[ContentChunk]:

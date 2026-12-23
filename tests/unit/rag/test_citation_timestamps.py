@@ -181,6 +181,16 @@ class TestCitationPayload:
         assert "at " not in context.splitlines()[0]
         assert RAG_CITATION_TIMESTAMP_FIELD not in citations[0]
 
+    def test_snippet_carries_the_whole_transcript_passage(self):
+        """A keyless MCP caller sees only the snippet, so a clipped one loses the answer."""
+        chunk = _transcript_chunk()
+        passage = ("filler " * 170) + "we support AWS"
+        chunk[Keys.CONTENT] = passage
+
+        _, citations = RetrievalPipeline._format_context([chunk])
+
+        assert citations[0]["snippet"] == passage
+
     def test_existing_citation_fields_untouched(self):
         """Regression guard: adding timestamps must not disturb the payload."""
         _, citations = RetrievalPipeline._format_context([_transcript_chunk()])

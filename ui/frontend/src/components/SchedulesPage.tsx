@@ -6,6 +6,7 @@
  */
 
 import React, { useState } from "react";
+import { PageHeader } from "./shared/PageHeader";
 import {
   Container,
   Row,
@@ -160,17 +161,14 @@ export const SchedulesPage: React.FC = () => {
   };
 
   return (
-    <Container fluid className="py-4">
+    <Container fluid className="p-0">
       <Row className="mb-4">
         <Col>
-          <div className="d-flex justify-content-between align-items-center">
-            <div>
-              <h2>Scheduled Newsletters</h2>
-              <p className="text-muted mb-0">
-                Automate newsletter generation with scheduled runs
-              </p>
-            </div>
-            <div>
+          <PageHeader
+            title="Scheduled newsletters"
+            description="Automate newsletter generation with recurring runs."
+            actions={
+              <>
               <Button
                 variant="outline-secondary"
                 className="me-2"
@@ -189,8 +187,9 @@ export const SchedulesPage: React.FC = () => {
               >
                 + Create Schedule
               </Button>
-            </div>
-          </div>
+              </>
+            }
+          />
         </Col>
       </Row>
 

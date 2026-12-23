@@ -111,7 +111,7 @@ export const RagPreferencesSlider: React.FC<Props> = ({ apiKey }) => {
       style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}
       title="Higher = answers stay on-topic. Lower = more varied angles."
     >
-      <label style={{ color: "#6b7280" }}>
+      <label style={{ color: "var(--ink-faint)" }}>
         <input
           type="checkbox"
           checked={enabled}
@@ -121,7 +121,7 @@ export const RagPreferencesSlider: React.FC<Props> = ({ apiKey }) => {
         />{" "}
         diversity
       </label>
-      <span style={{ color: "#6b7280" }}>precise</span>
+      <span style={{ color: "var(--ink-faint)" }}>precise</span>
       <input
         type="range"
         min={0}
@@ -133,8 +133,8 @@ export const RagPreferencesSlider: React.FC<Props> = ({ apiKey }) => {
         data-testid="rag-mmr-lambda"
         aria-label="Answer focus: precise to diverse"
       />
-      <span style={{ color: "#6b7280" }}>diverse</span>
-      <code style={{ color: "#111827" }}>{lambda.toFixed(2)}</code>
+      <span style={{ color: "var(--ink-faint)" }}>diverse</span>
+      <code style={{ color: "var(--ink)" }}>{lambda.toFixed(2)}</code>
     </div>
   );
 };

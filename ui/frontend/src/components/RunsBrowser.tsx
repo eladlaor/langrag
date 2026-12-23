@@ -10,6 +10,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { PageHeader } from "./shared/PageHeader";
 import {
   Card,
   Table,
@@ -243,12 +244,17 @@ export const RunsBrowser: React.FC<RunsBrowserProps> = ({ onClose }) => {
   return (
     <Card className="mb-4">
       <Card.Header className="d-flex justify-content-between align-items-center">
-        <strong>Past Runs Browser</strong>
-        {onClose && (
-          <Button variant="outline-secondary" size="sm" onClick={onClose}>
-            Close
-          </Button>
-        )}
+        <PageHeader
+          title="Past runs"
+          description="Open, download or inspect any newsletter generated so far."
+          actions={
+            onClose && (
+              <Button variant="outline-secondary" size="sm" onClick={onClose}>
+                Close
+              </Button>
+            )
+          }
+        />
       </Card.Header>
       <Card.Body>
         {error && (
@@ -313,9 +319,9 @@ export const RunsBrowser: React.FC<RunsBrowserProps> = ({ onClose }) => {
 
         {/* Runs Table */}
         {!selectedRun && (
-          <div style={{ maxHeight: "400px", overflowY: "auto" }}>
-            <Table striped bordered hover size="sm">
-              <thead style={{ position: "sticky", top: 0, background: "white" }}>
+          <div className="table-scroll">
+            <Table hover size="sm" className="mb-0 align-middle">
+              <thead>
                 <tr>
                   <th style={{ width: "40px" }}>
                     <Form.Check
@@ -367,8 +373,9 @@ export const RunsBrowser: React.FC<RunsBrowserProps> = ({ onClose }) => {
                     <td>{getStatusBadge(run)}</td>
                     <td>{formatDate(run.created_at)}</td>
                     <td>
-                      <ButtonGroup size="sm">
+                      <div className="table-actions">
                         <Button
+                          size="sm"
                           variant="outline-primary"
                           onClick={() => loadNewsletter(run)}
                           disabled={Object.keys(run.newsletter_paths).length === 0}
@@ -376,10 +383,11 @@ export const RunsBrowser: React.FC<RunsBrowserProps> = ({ onClose }) => {
                           View
                         </Button>
                         <Button
-                          variant="outline-info"
+                          size="sm"
+                          variant="outline-secondary"
                           onClick={() => setDiagnosticRunId(run.run_id)}
                         >
-                          🔍 Diagnostics
+                          Diagnostics
                         </Button>
                         <DownloadDropdown
                           runId={run.run_id}
@@ -391,13 +399,14 @@ export const RunsBrowser: React.FC<RunsBrowserProps> = ({ onClose }) => {
                           size="sm"
                         />
                         <Button
+                          size="sm"
                           variant="outline-danger"
                           onClick={() => setDeleteConfirmRunId(run.run_id)}
                           disabled={isDeleting}
                         >
-                          🗑️ Delete
+                          Delete
                         </Button>
-                      </ButtonGroup>
+                      </div>
                     </td>
                   </tr>
                 ))}

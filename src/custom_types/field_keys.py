@@ -358,6 +358,8 @@ class RAGChunkMetadataKeys:
     """
 
     MESSAGE_IDS = "message_ids"
+    # Podcast chunks: the episode's audio filename, i.e. its identity within a show.
+    AUDIO_FILE = "audio_file"
     DISCUSSION_IDS = "discussion_ids"
     # Attached at retrieval time by the $lookup expansion, not stored.
     PARENT_MESSAGES = "parent_messages"
@@ -368,6 +370,9 @@ class RAGChunkMetadataKeys:
     TIMESTAMP_START = "timestamp_start"
     TIMESTAMP_END = "timestamp_end"
     SPEAKERS = "speakers"
+    # Podcast chunks only: the episode the chunk came from, written at ingest.
+    EPISODE_TITLE = "episode_title"
+    EPISODE_DATE = "episode_date"
 
 
 class RAGConversationKeys:

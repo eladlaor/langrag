@@ -233,7 +233,7 @@ class TestSyncEpisodes:
             self.downloads.append(destination.name)
             destination.write_bytes(b"audio")
 
-        monkeypatch.setattr(episode_sync, "_download", fake_download)
+        monkeypatch.setattr(episode_sync, "download_enclosure", fake_download)
         monkeypatch.setattr(episode_sync, "podcast_data_dir", lambda slug: tmp_path / slug / "podcasts")
         self.tmp_path = tmp_path
 

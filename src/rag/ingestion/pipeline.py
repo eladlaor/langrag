@@ -12,7 +12,12 @@ from typing import Any
 from bson.binary import Binary, BinaryVectorDtype
 
 from config import get_settings
-from constants import CURRENT_SCHEMA_VERSION_RAG_CHUNK, SCHEMA_VERSION_FIELD
+from constants import (
+    CURRENT_SCHEMA_VERSION_RAG_CHUNK,
+    INGEST_SKIP_REASON_ALREADY_INGESTED,
+    INGEST_SKIP_REASON_INGESTED_CONCURRENTLY,
+    SCHEMA_VERSION_FIELD,
+)
 from custom_types.field_keys import RAGChunkKeys as Keys
 from db.connection import get_database
 from db.repositories.chunks import ChunksRepository
@@ -66,23 +71,17 @@ class IngestionPipeline:
         db = await get_database()
         chunks_repo = ChunksRepository(db)
 
-        # Idempotency + refresh both key on the source_id actually STORED on
-        # chunks, which sources may derive from the caller-facing identifier.
-        stored_source_id = source.canonical_source_id(source_id)
+        # Idempotency + refresh both use the source's own notion of identity, so
+        # a source whose stored id is unstable (podcasts hash the audio path)
+        # still recognises chunks it stored on an earlier run.
+        existing_filter = source.existing_chunks_filter(source_id)
 
-        # Idempotency check
-        if not force_refresh and await chunks_repo.source_exists(stored_source_id):
+        if not force_refresh and await chunks_repo.exists(existing_filter):
             logger.info(f"Source already ingested, skipping: source_id={source_id}")
-            return {
-                "source_id": source_id,
-                "skipped": True,
-                "reason": "already_ingested",
-                "chunks_stored": 0,
-            }
+            return self._skipped(source_id, INGEST_SKIP_REASON_ALREADY_INGESTED)
 
-        # Delete existing chunks if force_refresh
         if force_refresh:
-            deleted = await chunks_repo.delete_source_chunks(stored_source_id)
+            deleted = await chunks_repo.delete_many(existing_filter)
             logger.info(f"Force refresh: deleted {deleted} existing chunks for source_id={source_id}")
 
         # Step 1: Extract and chunk
@@ -136,7 +135,13 @@ class IngestionPipeline:
                 Keys.METADATA: chunk.metadata,
             })
 
-        # Step 4: Store
+        # Step 4: Store. Re-check first: transcription takes minutes, and two
+        # overlapping runs that both passed the first check would otherwise
+        # store two transcriptions of one episode (LangTalks 65 and 67).
+        if not force_refresh and await chunks_repo.exists(existing_filter):
+            logger.warning(f"Source was ingested by a concurrent run, discarding this run's chunks: source_id={source_id}")
+            return self._skipped(source_id, INGEST_SKIP_REASON_INGESTED_CONCURRENTLY)
+
         stored = await chunks_repo.store_chunks(documents)
         logger.info(f"Ingestion complete: source_id={source_id}, chunks_stored={stored}")
 
@@ -147,6 +152,10 @@ class IngestionPipeline:
             "chunks_stored": stored,
             "chunks_failed_embedding": len(chunks) - stored,
         }
+
+    @staticmethod
+    def _skipped(source_id: str, reason: str) -> dict[str, Any]:
+        return {"source_id": source_id, "skipped": True, "reason": reason, "chunks_stored": 0}
 
     async def ingest_batch(
         self,

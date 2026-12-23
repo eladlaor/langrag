@@ -25,18 +25,47 @@
   },
   "2026-03-08-64-ai-coding-metrics-liad-elidan-(milestone).mp3": {
     "episode_date": "2026-03-08",
-    "title": "64 - AI coding metrics | Liad Elidan (Milestone)"
+    "title": "64 - AI coding metrics | Liad Elidan (Milestone)",
+    "podcast_slug": "langtalks"
   },
   "2026-02-23-63-wake-up.mp3": {
     "episode_date": "2026-02-23",
-    "title": "63 - WAKE UP"
+    "title": "63 - WAKE UP",
+    "podcast_slug": "langtalks"
   },
   "2026-02-07-62-ai-rd-rollout-iko-azoulay-(salt-security).mp3": {
     "episode_date": "2026-02-07",
-    "title": "62 - AI R&D Rollout | Iko Azoulay (‏Salt Security)"
+    "title": "62 - AI R&D Rollout | Iko Azoulay (‏Salt Security)",
+    "podcast_slug": "langtalks"
   },
   "2026-01-24-61-voice-agents-shay-davidson-(lemonade).mp3": {
     "episode_date": "2026-01-24",
-    "title": "61 - Voice Agents | Shay Davidson (Lemonade)"
+    "title": "61 - Voice Agents | Shay Davidson (Lemonade)",
+    "podcast_slug": "langtalks"
+  },
+  "2026-11-23-76-agents-that-win-bug-bounties-gabriel-balko-(kritt).mp3": {
+    "episode_date": "2026-11-23",
+    "title": "76 - Agents That Win Bug Bounties | Gabriel Balko (Kritt)",
+    "podcast_slug": "langtalks"
+  },
+  "2026-10-31-75-post-training-dan-padnos-(novee).mp3": {
+    "episode_date": "2026-10-31",
+    "title": "75 - Post-Training | Dan Padnos (Novee)",
+    "podcast_slug": "langtalks"
+  },
+  "2026-09-22-74-jev.mp3": {
+    "episode_date": "2026-09-22",
+    "title": "74 - Jev",
+    "podcast_slug": "langtalks"
+  },
+  "2026-09-15-73-harness-engineering.mp3": {
+    "episode_date": "2026-09-15",
+    "title": "73 - Harness Engineering",
+    "podcast_slug": "langtalks"
+  },
+  "2026-01-11-60-brain-memory-dr.-meytar-zemer.mp3": {
+    "episode_date": "2026-01-11",
+    "title": "60 - Brain Memory | Dr. Meytar Zemer",
+    "podcast_slug": "langtalks"
   }
 }

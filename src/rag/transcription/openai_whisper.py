@@ -24,9 +24,11 @@ logger = logging.getLogger(__name__)
 class OpenAIWhisperProvider(TranscriptionProviderInterface):
     """Transcription provider using OpenAI's Whisper API."""
 
-    def __init__(self) -> None:
+    def __init__(self, language: str | None = None) -> None:
+        """language: ISO-639-1 code of the spoken audio; None lets Whisper detect it."""
         self._client = AsyncOpenAI()
         self._model = get_settings().rag.whisper_model
+        self._language = language
 
     async def transcribe(self, audio_path: str) -> TranscriptionResult:
         """
@@ -50,11 +52,13 @@ class OpenAIWhisperProvider(TranscriptionProviderInterface):
 
         try:
             file_bytes = await asyncio.to_thread(Path(audio_path).read_bytes)
+            language_kwargs = {"language": self._language} if self._language else {}
             response = await self._client.audio.transcriptions.create(
                 model=self._model,
                 file=(path.name, BytesIO(file_bytes)),
                 response_format="verbose_json",
                 timestamp_granularities=["segment"],
+                **language_kwargs,
             )
         except Exception as e:
             logger.error(f"OpenAI Whisper transcription failed for {path.name}: {e}")

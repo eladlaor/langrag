@@ -490,3 +490,120 @@ button:focus-visible,
 @media (prefers-reduced-motion: no-preference) {
   .lr-rise { animation: lr-rise 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) both; }
 }
+
+/* ---------------------------------------------------------------------------
+   Page header — the shared title block every tab opens with (PageHeader.tsx)
+   ------------------------------------------------------------------------- */
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  width: 100%;
+  padding-bottom: 1.1rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+.page-title {
+  font-size: 1.6rem;
+  margin: 0;
+}
+.page-description {
+  margin: 0.3rem 0 0;
+  color: var(--ink-faint);
+  font-size: 0.9rem;
+  max-width: 60ch;
+}
+.page-header-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* A tab's outermost card sits directly on the tab panel: drop its own chrome
+   so the panel is the only surface (no card-inside-card double border). */
+.tab-pane > .card {
+  border: none;
+  box-shadow: none !important;
+  background: transparent;
+}
+.tab-pane > .card > .card-header,
+.tab-pane > .card > .card-body {
+  padding: 0;
+  border: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Data tables — a single rounded frame, sticky header, roomier rows
+   ------------------------------------------------------------------------- */
+.table-scroll {
+  max-height: 440px;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.table-scroll .table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper-sunk);
+  border-bottom: 1px solid var(--rule-strong);
+  padding: 0.6rem 0.75rem;
+}
+.table-scroll .table > tbody td {
+  padding: 0.6rem 0.75rem;
+}
+.table-scroll .table > tbody tr:last-child td { border-bottom: none; }
+.table-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: nowrap;
+}
+.btn-sm {
+  padding: 0.28rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+/* ---------------------------------------------------------------------------
+   Remaining Bootstrap button variants, pulled onto the palette
+   ------------------------------------------------------------------------- */
+.btn-outline-secondary {
+  --bs-btn-color: var(--ink-soft);
+  --bs-btn-border-color: var(--rule-strong);
+  --bs-btn-hover-bg: var(--paper-sunk);
+  --bs-btn-hover-border-color: var(--rule-strong);
+  --bs-btn-hover-color: var(--ink);
+  --bs-btn-active-bg: var(--rule);
+  --bs-btn-active-border-color: var(--rule-strong);
+  --bs-btn-active-color: var(--ink);
+  --bs-btn-disabled-color: var(--ink-faint);
+  --bs-btn-disabled-border-color: var(--rule);
+}
+.btn-outline-info {
+  --bs-btn-color: var(--info);
+  --bs-btn-border-color: var(--info);
+  --bs-btn-hover-bg: var(--info);
+  --bs-btn-hover-border-color: var(--info);
+  --bs-btn-hover-color: #fff;
+}
+.btn-outline-warning {
+  --bs-btn-color: var(--warning);
+  --bs-btn-border-color: var(--warning);
+  --bs-btn-hover-bg: var(--warning);
+  --bs-btn-hover-border-color: var(--warning);
+  --bs-btn-hover-color: #fff;
+}
+.btn-outline-danger {
+  --bs-btn-color: var(--danger);
+  --bs-btn-border-color: #e2b9b4;
+  --bs-btn-hover-bg: var(--danger);
+  --bs-btn-hover-border-color: var(--danger);
+  --bs-btn-hover-color: #fff;
+}
+.btn-danger {
+  --bs-btn-bg: var(--danger);
+  --bs-btn-border-color: var(--danger);
+  --bs-btn-hover-bg: #8c2828;
+  --bs-btn-hover-border-color: #8c2828;
+}

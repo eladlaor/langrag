@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "langrag"
-version = "1.25.0"
+version = "1.26.0"
 description = "Automated newsletter generation from WhatsApp group chats"
 requires-python = ">=3.11"
 dependencies = [
@@ -192,4 +192,12 @@ mcp-server = [
     "email-validator>=2.3.0",
     "cryptography>=45.0.1,<47.0",
     "python-multipart>=0.0.26",
+]
+# Runtime closure of the weekly podcast sync job (`python -m rag.feeds.sync_job`),
+# installed alone by infra/podcast_sync/Dockerfile. The MCP group already covers
+# the ingestion path (pymongo, openai, pydantic-settings); imageio-ffmpeg adds a
+# static ffmpeg binary for re-encoding audio below the Whisper upload limit.
+podcast-sync = [
+    { include-group = "mcp-server" },
+    "imageio-ffmpeg>=0.6.0",
 ]

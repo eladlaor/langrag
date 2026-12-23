@@ -16,6 +16,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from config import get_settings
 from constants import (
@@ -28,9 +29,12 @@ from constants import (
     PODCAST_SLUG_LANGTALKS,
     TranscriptionProvider,
 )
+from custom_types.field_keys import RAGChunkKeys, RAGChunkMetadataKeys
 from rag.chunking.transcript_chunker import TranscriptChunker
 from rag.sources.base import ContentChunk, ContentSourceInterface
 from rag.transcription.factory import TranscriptionProviderFactory
+from rag.transcription.interface import TranscriptionProviderInterface
+from rag.transcription.local_transcripts import SEGMENTS_FILENAME, LocalTranscriptsProvider
 
 logger = logging.getLogger(__name__)
 
@@ -70,9 +74,27 @@ class PodcastSource(ContentSourceInterface):
 
     source_type = ContentSourceType.PODCAST
 
-    def __init__(self, podcast_slug: str = PODCAST_SLUG_LANGTALKS) -> None:
+    # True only when the caller passed a transcription_provider.
+    _provider_is_explicit = False
+
+    def __init__(
+        self,
+        podcast_slug: str = PODCAST_SLUG_LANGTALKS,
+        transcription_provider: TranscriptionProviderInterface | None = None,
+        audio_required: bool = True,
+    ) -> None:
+        """
+        Args:
+            podcast_slug: show whose data/{slug}/podcasts/ dir this source reads.
+            transcription_provider: explicit provider; None picks one from settings.
+            audio_required: False lets a bare audio filename resolve without the
+                file on disk. The podcast sync job ingests publisher transcripts
+                and never downloads that audio; identity (show + audio filename)
+                and the stored source_id stay exactly as if the file were there.
+        """
         settings = get_settings().rag
         self._podcast_slug = podcast_slug
+        self._audio_required = audio_required
         # Per-show asset dir. Every path this source touches (audio, manifest)
         # hangs off this, so a PodcastSource("foo") reads data/foo/podcasts/.
         self._data_dir = podcast_data_dir(podcast_slug)
@@ -80,18 +102,40 @@ class PodcastSource(ContentSourceInterface):
             chunk_size=settings.podcast_chunk_size,
             chunk_overlap=settings.podcast_chunk_overlap,
         )
-        # For the local (pre-computed transcript) provider, transcripts live
-        # under the show's own dir; thread that per-slug path in so a non-default
-        # show resolves its own transcripts rather than the langtalks default.
-        if settings.transcription_provider == TranscriptionProvider.LOCAL:
-            from rag.transcription.local_transcripts import LocalTranscriptsProvider
-
-            self._transcription_provider = LocalTranscriptsProvider(
-                transcripts_dir=str(self._data_dir / DIR_NAME_PODCAST_TRANSCRIPTS),
-                language=transcript_language(podcast_slug),
-            )
+        # An explicitly passed provider always wins (see _provider_for). Otherwise
+        # this one is used only for episodes with no transcript on disk. For the
+        # local provider, transcripts live under the show's own dir, so a
+        # non-default show resolves its own transcripts, not the langtalks ones.
+        self._provider_is_explicit = transcription_provider is not None
+        if transcription_provider is not None:
+            self._transcription_provider = transcription_provider
+        elif settings.transcription_provider == TranscriptionProvider.LOCAL:
+            self._transcription_provider = self._local_provider()
         else:
             self._transcription_provider = TranscriptionProviderFactory.create()
+
+    def _local_provider(self) -> LocalTranscriptsProvider:
+        """Provider reading this show's transcripts/<audio-stem>/segments.json."""
+        return LocalTranscriptsProvider(
+            transcripts_dir=str(self._data_dir / DIR_NAME_PODCAST_TRANSCRIPTS),
+            language=transcript_language(self._podcast_slug),
+        )
+
+    def _provider_for(self, audio_path: Path) -> TranscriptionProviderInterface:
+        """Pick the transcription provider for one episode.
+
+        A provider the caller passed in is used as is. Failing that, a transcript
+        already on disk (publisher SRT stored by episode sync, or the offline ASR
+        pipeline's output) wins: it is free, and running paid ASR over it would
+        only duplicate it. Otherwise the configured provider runs.
+        """
+        if self._provider_is_explicit:
+            return self._transcription_provider
+        segments_path = self._data_dir / DIR_NAME_PODCAST_TRANSCRIPTS / audio_path.stem / SEGMENTS_FILENAME
+        if segments_path.is_file():
+            logger.info(f"Using transcript on disk for {audio_path.name}: {segments_path}")
+            return self._local_provider()
+        return self._transcription_provider
 
     def canonical_source_id(self, source_id: str) -> str:
         """Chunks are stamped with uuid5(resolved audio path), not the raw path.
@@ -102,6 +146,22 @@ class PodcastSource(ContentSourceInterface):
         """
         audio_path = self._resolve_audio_path(source_id)
         return str(uuid.uuid5(uuid.NAMESPACE_URL, str(audio_path)))
+
+    def existing_chunks_filter(self, source_id: str) -> dict[str, Any]:
+        """Match an episode's stored chunks by (show, audio filename), not by source_id.
+
+        The stored source_id hashes the audio PATH, so the same episode gets a
+        new id whenever the data dir moves or the app runs from another
+        checkout. That is how LangTalks 68-70 were stored twice when the
+        podcast dir moved from data/podcasts/ to data/{slug}/podcasts/.
+        """
+        audio_path = self._resolve_audio_path(source_id)
+        slug = self._load_manifest_entry(audio_path).get("podcast_slug") or self._podcast_slug
+        return {
+            RAGChunkKeys.CONTENT_SOURCE: str(ContentSourceType.PODCAST),
+            RAGChunkKeys.PODCAST_SLUG: slug,
+            f"{RAGChunkKeys.METADATA}.{RAGChunkMetadataKeys.AUDIO_FILE}": audio_path.name,
+        }
 
     async def extract(self, source_id: str, **kwargs) -> list[ContentChunk]:
         """
@@ -134,14 +194,14 @@ class PodcastSource(ContentSourceInterface):
 
         logger.info(f"Extracting podcast source: {audio_path.name}, title={title}, episode_date={episode_date.date().isoformat()}")
 
-        transcription = await self._transcription_provider.transcribe(str(audio_path))
+        transcription = await self._provider_for(audio_path).transcribe(str(audio_path))
 
         episode_id = kwargs.get("episode_id", str(uuid.uuid5(uuid.NAMESPACE_URL, str(audio_path))))
 
         episode_metadata = {
             "episode_title": title,
             "episode_date": episode_date.date().isoformat(),
-            "audio_file": audio_path.name,
+            RAGChunkMetadataKeys.AUDIO_FILE: audio_path.name,
             "duration_seconds": transcription.duration_seconds,
             "language": transcription.language,
             "total_segments": len(transcription.segments),
@@ -210,6 +270,8 @@ class PodcastSource(ContentSourceInterface):
 
         relative_path = self._data_dir / source_id
         if relative_path.exists():
+            return relative_path
+        if not self._audio_required and path.name == source_id:
             return relative_path
 
         if path.exists():

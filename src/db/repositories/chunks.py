@@ -58,6 +58,11 @@ class ChunksRepository(BaseRepository):
             logger.error(f"Failed to store chunks: {e}")
             raise
 
+    async def latest_source_date(self, query: dict[str, Any]) -> datetime | None:
+        """Newest source_date_start among chunks matching query, or None when none match."""
+        docs = await self.find_many(query, sort=[(Keys.SOURCE_DATE_START, -1)], limit=1, projection={Keys.SOURCE_DATE_START: 1, "_id": 0})
+        return docs[0][Keys.SOURCE_DATE_START] if docs else None
+
     async def source_exists(self, source_id: str) -> bool:
         """Check if chunks for a given source_id already exist (idempotency guard)."""
         return await self.exists({Keys.SOURCE_ID: source_id})

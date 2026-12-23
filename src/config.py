@@ -538,7 +538,7 @@ class RAGSettings(BaseSettings):
     podcast_job_max_attempts: int = Field(default=3, description="Attempts before an episode is failed terminally, so a permanently broken file cannot cycle through the queue forever.")
 
     # Transcription
-    transcription_provider: str = Field(default="openai", description="Transcription provider: 'openai' (Whisper API) or 'local' (pre-computed speaker-diarized transcripts from data/langtalks/podcasts/transcripts/, produced by the extract-podcasts pipeline; fail-fast if missing)")
+    transcription_provider: str = Field(default="openai", description="Transcription provider for episodes with no transcript on disk: 'openai' (Whisper API) or 'local' (pre-computed speaker-diarized transcripts under data/{slug}/podcasts/transcripts/, produced by the extract-podcasts pipeline; fail-fast if missing). An episode whose transcripts/<audio-stem>/segments.json already exists (a publisher SRT stored by episode sync, or offline ASR output) always uses it, whatever this is set to.")
     local_transcripts_dir: str = Field(default="data/langtalks/podcasts/transcripts", description="Default (LangTalks) directory holding pre-computed per-episode transcript folders (segments.json + turns.json) for the 'local' transcription provider. Used only as the provider's standalone default; multi-show ingestion goes through PodcastSource, which builds a per-slug LocalTranscriptsProvider pointing at data/{slug}/podcasts/transcripts so non-langtalks shows resolve their own transcripts.")
     local_transcripts_language: str = Field(default="he", description="Language code stamped on transcripts loaded by the 'local' transcription provider")
     whisper_model: str = Field(default="whisper-1", description="OpenAI Whisper model name")
@@ -602,6 +602,18 @@ class RAGSettings(BaseSettings):
     mcp_max_sse_connections: int = Field(default=100, ge=1, description="Max simultaneous SSE connections accepted by the MCP transport (:8765). Enforcement point is the SSE auth middleware (owned by the auth layer); this is the single source of truth for the cap. Env: RAG_MCP_MAX_SSE_CONNECTIONS.")
 
     model_config = SettingsConfigDict(env_prefix="RAG_")
+
+
+class PodcastSyncSettings(BaseSettings):
+    """Weekly podcast sync job (Cloud Run Job langrag-podcast-sync)."""
+
+    max_cost_usd: float = Field(default=2.0, gt=0.0, description="Per-run OpenAI spend cap (Whisper fallback plus embeddings). The run fails loudly, before spending, when the next call would cross it. Env: PODCAST_SYNC_MAX_COST_USD.")
+
+    max_episode_age_days: int = Field(default=90, gt=0, description="Default episode retention window in days, for a show whose registry entry says RetentionPolicy.CONFIG_DEFAULT or that is only in the catalog collection. The sync job never ingests an older episode and its weekly prune deletes stored chunks that fall outside the window. Per-show values live in PODCAST_REGISTRY (max_episode_age_days). Env: PODCAST_SYNC_MAX_EPISODE_AGE_DAYS.")
+    storage_limit_bytes: int = Field(default=512 * 1024 * 1024, gt=0, description="Database storage quota the backfill guard measures against (Atlas M0: 512 MB). Env: PODCAST_SYNC_STORAGE_LIMIT_BYTES.")
+    max_storage_fraction: float = Field(default=0.7, gt=0.0, le=1.0, description="A backfill stops before ingesting anything if its projected data + index size would exceed this fraction of storage_limit_bytes. Env: PODCAST_SYNC_MAX_STORAGE_FRACTION.")
+
+    model_config = SettingsConfigDict(env_prefix="PODCAST_SYNC_")
 
 
 # ============================================================================
@@ -762,6 +774,7 @@ class Settings(BaseSettings):
     slm_enrichment: SLMEnrichmentSettings = Field(default_factory=SLMEnrichmentSettings)
     vision: VisionSettings = Field(default_factory=VisionSettings)
     rag: RAGSettings = Field(default_factory=RAGSettings)
+    podcast_sync: PodcastSyncSettings = Field(default_factory=PodcastSyncSettings)
     runtime_eval: RuntimeEvalSettings = Field(default_factory=RuntimeEvalSettings)
     deepeval: DeepEvalSettings = Field(default_factory=DeepEvalSettings)
     checkpointer: CheckpointerSettings = Field(default_factory=CheckpointerSettings)

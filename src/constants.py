@@ -430,7 +430,7 @@ N8N_LINKEDIN_WEBHOOK_URL = "http://n8n:5678/webhook/linkedin-draft"
 
 APP_NAME = "LangRAG API"
 APP_DISPLAY_NAME = "LangRAG"
-APP_VERSION = "1.25.0"
+APP_VERSION = "1.26.0"
 APP_DESCRIPTION = "Newsletter generation from WhatsApp group chats using LangGraph workflows"
 
 
@@ -564,6 +564,10 @@ WRITE_CONCERN_MAJORITY = "majority"
 # matching constant when a doc type's shape changes in a non-additive way, and
 # ship the migration script alongside it.
 SCHEMA_VERSION_FIELD = "schema_version"
+
+# Reasons the ingestion pipeline reports for skipping a source.
+INGEST_SKIP_REASON_ALREADY_INGESTED = "already_ingested"
+INGEST_SKIP_REASON_INGESTED_CONCURRENTLY = "ingested_concurrently"
 CURRENT_SCHEMA_VERSION_RUN = 1
 CURRENT_SCHEMA_VERSION_DISCUSSION = 1
 CURRENT_SCHEMA_VERSION_MESSAGE = 1
@@ -850,8 +854,10 @@ PERCHAT_LINK_ENRICHMENT_DIR_CANDIDATES = (
     DIR_NAME_LINK_ENRICHMENT,
 )
 
-# RAG citation snippet max length
-RAG_CITATION_SNIPPET_MAX_LENGTH = 200
+# RAG citation snippet max length. Set well above the longest transcript chunk
+# (about 1,000 characters) so search callers, who see only the snippet, get the
+# whole passage rather than its opening.
+RAG_CITATION_SNIPPET_MAX_LENGTH = 4000
 
 # Citation fields carrying a transcript chunk's position within its episode
 # audio. Set only on transcript (podcast) citations; absent for newsletters and
@@ -985,6 +991,16 @@ PODCAST_TRANSCRIPT_TAG = "transcript"
 PODCAST_TRANSCRIPT_SRT_MIME_TYPES = frozenset({"application/x-subrip", "application/srt", "text/srt"})
 
 
+class RetentionPolicy(StrEnum):
+    """Sentinel for PodcastShow.max_episode_age_days: use PODCAST_SYNC_MAX_EPISODE_AGE_DAYS."""
+
+    CONFIG_DEFAULT = "config_default"
+
+
+# The Hebrew shows keep only their last 90 days of episodes.
+PODCAST_RETENTION_DAYS_RECENT_ONLY = 90
+
+
 @dataclass(frozen=True)
 class PodcastShow:
     """One row of the multi-podcast registry: the immutable identity of a show.
@@ -1006,6 +1022,12 @@ class PodcastShow:
     description: str
     feed_url: str
     language: str = PODCAST_LANGUAGE_HEBREW
+    # Retention window in days: the podcast sync job never ingests an episode
+    # older than this and its weekly prune deletes stored chunks that fall out
+    # of it. None keeps every episode; CONFIG_DEFAULT uses
+    # PODCAST_SYNC_MAX_EPISODE_AGE_DAYS (90), which is also what a show that is
+    # only in the catalog collection gets.
+    max_episode_age_days: int | None | RetentionPolicy = RetentionPolicy.CONFIG_DEFAULT
 
 
 # Single source of truth for the shows on the platform, keyed by slug. Adding a
@@ -1029,18 +1051,21 @@ PODCAST_REGISTRY: dict[str, PodcastShow] = {
         # is why transcription runs with --language he. `language` describes the
         # audio (what retrieval and transcription care about), not the titles.
         language=PODCAST_LANGUAGE_HEBREW,
+        max_episode_age_days=PODCAST_RETENTION_DAYS_RECENT_ONLY,
     ),
     PODCAST_SLUG_OSIM_TOCHNA: PodcastShow(
         slug=PODCAST_SLUG_OSIM_TOCHNA,
         title=PODCAST_TITLE_OSIM_TOCHNA,
         description=PODCAST_DESCRIPTION_OSIM_TOCHNA,
         feed_url=PODCAST_FEED_URL_OSIM_TOCHNA,
+        max_episode_age_days=PODCAST_RETENTION_DAYS_RECENT_ONLY,
     ),
     PODCAST_SLUG_EXPLAINABLE: PodcastShow(
         slug=PODCAST_SLUG_EXPLAINABLE,
         title=PODCAST_TITLE_EXPLAINABLE,
         description=PODCAST_DESCRIPTION_EXPLAINABLE,
         feed_url=PODCAST_FEED_URL_EXPLAINABLE,
+        max_episode_age_days=PODCAST_RETENTION_DAYS_RECENT_ONLY,
     ),
     PODCAST_SLUG_MONGODB_PODCAST: PodcastShow(
         slug=PODCAST_SLUG_MONGODB_PODCAST,
@@ -1048,6 +1073,8 @@ PODCAST_REGISTRY: dict[str, PodcastShow] = {
         description=PODCAST_DESCRIPTION_MONGODB_PODCAST,
         feed_url=PODCAST_FEED_URL_MONGODB_PODCAST,
         language=PODCAST_LANGUAGE_ENGLISH,
+        # Exempt from the 90-day rule; keep and backfill every episode.
+        max_episode_age_days=None,
     ),
 }
 
@@ -2119,3 +2146,54 @@ BACKUP_ARCHIVE_SUFFIX = ".archive.gz"
 # Retention (enforced by the GCS lifecycle rule, mirrored here for reference).
 BACKUP_DAILY_RETENTION_DAYS = 30
 BACKUP_MONTHLY_RETENTION_DAYS = 365
+
+
+# ============================================================================
+# PODCAST SYNC JOB (Cloud Run Job langrag-podcast-sync, rag.feeds.sync_job)
+# ============================================================================
+# Event name on the job's one structured summary log line. A log-based alert
+# matches on it (jsonPayload.event) plus episodes_added > 0, so renaming it
+# silently breaks the "new podcast episode ingested" email.
+PODCAST_SYNC_SUMMARY_EVENT = "podcast_sync_summary"
+PODCAST_SYNC_FAILED_EVENT = "podcast_sync_failed"
+
+SECONDS_PER_MINUTE = 60
+TOKENS_PER_MILLION = 1_000_000
+
+# OpenAI list prices used to keep each run under its cost cap. Whisper bills by
+# audio minute; embeddings by input token.
+WHISPER_PRICE_USD_PER_MINUTE = 0.006
+EMBEDDING_PRICE_USD_PER_MILLION_TOKENS = {
+    "text-embedding-3-large": 0.13,
+    "text-embedding-3-small": 0.02,
+}
+# Rough English chars-per-token, for the embedding cost estimate only.
+EMBEDDING_CHARS_PER_TOKEN_ESTIMATE = 4
+
+# The Whisper API rejects uploads above 25 MB, which a full episode exceeds, so
+# audio is re-encoded to mono low-bitrate MP3 first. At 32 kbit/s a 25 MB file
+# holds about 1 h 49 min. Constant bitrate also gives the billed duration from
+# the file size, before anything is spent.
+OPENAI_AUDIO_UPLOAD_LIMIT_BYTES = 25 * 1024 * 1024
+WHISPER_TRANSCODE_BITRATE_BPS = 32_000
+WHISPER_TRANSCODE_SAMPLE_RATE_HZ = 16_000
+WHISPER_TRANSCODE_SUFFIX = ".whisper.mp3"
+
+# Local transcription route (macOS, Apple Silicon):
+# Whisper on the Apple GPU via mlx-whisper plus pyannote speaker turns, $0 per
+# episode. Both run as pinned, isolated tools (uvx / uv run --no-project), so
+# their macOS-only GPU dependencies stay out of the project lock and CI, and a
+# plain `uv sync` of .venv cannot remove them.
+LOCAL_ASR_MLX_WHISPER_REQUIREMENT = "mlx-whisper==0.4.3"
+LOCAL_ASR_MLX_WHISPER_COMMAND = "mlx_whisper"
+# MLX build of the model per spoken language. Only Hebrew has a tuned model;
+# any other language fails fast rather than silently using a weak one.
+LOCAL_ASR_MODEL_BY_LANGUAGE = {"he": "mlx-community/ivrit-ai-whisper-large-v3-turbo-mlx"}
+LOCAL_ASR_RAW_OUTPUT_NAME = "mlx_raw"
+LOCAL_ASR_RAW_OUTPUT_FORMAT = "json"
+LOCAL_DIARIZATION_PYTHON = "3.12"
+LOCAL_DIARIZATION_REQUIREMENTS = ("pyannote.audio==4.0.5", "torch==2.12.1", "numpy==2.5.0")
+LOCAL_DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
+LOCAL_DIARIZATION_DEVICE = "mps"
+LOCAL_DIARIZATION_SAMPLE_RATE_HZ = 16_000
+LOCAL_TOOL_STDERR_TAIL_CHARS = 2000

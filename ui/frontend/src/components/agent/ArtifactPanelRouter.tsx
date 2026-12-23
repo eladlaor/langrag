@@ -27,7 +27,7 @@ export const ArtifactPanelRouter: React.FC<Props> = ({ panels }) => {
     return (
       <div
         data-testid="artifact-panel-empty"
-        style={{ padding: 16, color: "#6b7280" }}
+        style={{ padding: 16, color: "var(--ink-faint)" }}
       >
         The agent will surface artifacts (progress, drafts, run reports) here
         as it works.
@@ -58,13 +58,13 @@ const ArtifactStub: React.FC<{ payload: ArtifactPanelPayload }> = ({
     <div
       style={{
         padding: 16,
-        backgroundColor: "#f9fafb",
-        border: "1px solid #e5e7eb",
+        backgroundColor: "var(--paper-sunk)",
+        border: "1px solid var(--rule)",
         borderRadius: 6,
       }}
     >
       <div
-        style={{ fontFamily: "monospace", fontSize: 12, color: "#6b7280" }}
+        style={{ fontFamily: "monospace", fontSize: 12, color: "var(--ink-faint)" }}
       >
         {payload.component}
       </div>
