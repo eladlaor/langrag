@@ -30,10 +30,12 @@ Source: `infra/cluster_resume/` (`resume_cluster.sh`, `Dockerfile`, `deploy_resu
 1. **Atlas service account.** In the Atlas project that owns `podcast-mcp`:
    Project → Access Manager → Applications → Service Accounts → Create.
    Role: **Project Cluster Manager** (the least role that can pause and resume).
-2. **API access list.** If the org requires an IP access list for API access, the job's
-   Cloud Run egress IPs are dynamic and calls will fail with `IP_ADDRESS_NOT_ON_ACCESS_LIST`.
-   Either leave the service account's access list empty (when the org allows it) or route
-   the job through a static egress IP (Cloud NAT).
+2. **API access list.** If the Atlas org requires an IP access list for the Admin API, the
+   job cannot use Cloud Run's changing egress IPs. It routes all egress through a Cloud NAT
+   gateway (`langrag-nat` on router `langrag-router`) that uses the reserved static IP
+   `langrag-egress-ip`. Print it with
+   `gcloud compute addresses describe langrag-egress-ip --region europe-west1 --format='value(address)'`
+   and add it as a `/32` entry to the service account's API access list.
 3. **Secrets.** Store the credentials in the GCP project, reading them from stdin so they
    never reach shell history:
 
@@ -65,5 +67,6 @@ The last log line is `cluster resumed and idle` or `cluster already running, not
 
 - **Nightly backup.** `langrag-mongo-backup` runs at 03:30 Asia/Jerusalem. If the cluster
   is paused at that hour, the backup fails. Move the backup to after 07:00 if that happens.
+- **Egress cost.** The static IP and NAT gateway cost about $4–6/month in total.
 - **Nights stay down.** Between the nightly pause and 07:00 the MCP has no database, so
   search calls fail.

@@ -21,6 +21,10 @@ SCHEDULE="${RESUME_SCHEDULE:-0 7 * * *}"
 SCHEDULE_TIME_ZONE="Asia/Jerusalem"
 SA_NAME="langrag-cluster-resume"
 RESUME_SA="${RESUME_SA:-${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com}"
+# All egress goes through Cloud NAT `langrag-nat` (static IP `langrag-egress-ip`), because the
+# Atlas org requires an IP access list for the Admin API and Cloud Run's own egress IPs change.
+VPC_NETWORK="default"
+VPC_SUBNET="default"
 SECRET_CLIENT_ID="langrag-atlas-resume-client-id"
 SECRET_CLIENT_SECRET="langrag-atlas-resume-client-secret"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/langrag/${JOB_NAME}:$(git -C "$(dirname "$0")" rev-parse --short HEAD)"
@@ -45,6 +49,7 @@ gcloud run jobs deploy "${JOB_NAME}" --project "${PROJECT_ID}" --region "${REGIO
   --image "${IMAGE}" --service-account "${RESUME_SA}" \
   --set-secrets "ATLAS_CLIENT_ID=${SECRET_CLIENT_ID}:latest,ATLAS_CLIENT_SECRET=${SECRET_CLIENT_SECRET}:latest" \
   --set-env-vars "ATLAS_PROJECT_ID=${ATLAS_PROJECT_ID},ATLAS_CLUSTER_NAME=${CLUSTER_NAME}" \
+  --network "${VPC_NETWORK}" --subnet "${VPC_SUBNET}" --vpc-egress all-traffic \
   --cpu 1 --memory 256Mi --max-retries 1 --task-timeout 1500s
 
 # The scheduler calls the Jobs API as the resume SA, so it may run this one job and nothing else.
