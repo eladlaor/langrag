@@ -50,7 +50,7 @@ gcloud run jobs deploy "${JOB_NAME}" --project "${PROJECT_ID}" --region "${REGIO
   --set-secrets "ATLAS_CLIENT_ID=${SECRET_CLIENT_ID}:latest,ATLAS_CLIENT_SECRET=${SECRET_CLIENT_SECRET}:latest" \
   --set-env-vars "ATLAS_PROJECT_ID=${ATLAS_PROJECT_ID},ATLAS_CLUSTER_NAME=${CLUSTER_NAME}" \
   --network "${VPC_NETWORK}" --subnet "${VPC_SUBNET}" --vpc-egress all-traffic \
-  --cpu 1 --memory 256Mi --max-retries 1 --task-timeout 1500s
+  --cpu 1 --memory 512Mi --max-retries 1 --task-timeout 1500s
 
 # The scheduler calls the Jobs API as the resume SA, so it may run this one job and nothing else.
 gcloud run jobs add-iam-policy-binding "${JOB_NAME}" --project "${PROJECT_ID}" --region "${REGION}" \
